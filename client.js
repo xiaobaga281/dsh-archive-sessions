@@ -1,10 +1,10 @@
 window.__ModuleLoader__.load({
-  id: '@xiaobaga281/dsh-session-manager',
+  id: 'dsh-archive-sessions',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const PLUGIN_ID = '@xiaobaga281/dsh-session-manager';
-    const NS = 'dsh-session-manager';
+    const PLUGIN_ID = 'dsh-archive-sessions';
+    const NS = 'dsh-archive-sessions';
     const SECTION_ID = 'session-manager';
 
     const dicts = {
@@ -695,15 +695,15 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
-        ctx.effect(() => ctx.locale.register(NS, dicts), 'dsh-session-manager: dictionaries');
+        ctx.effect(() => ctx.locale.register(NS, dicts), 'dsh-archive-sessions: dictionaries');
         ctx.effect(() => {
           const style = document.createElement('style');
           style.dataset.plugin = PLUGIN_ID;
-          style.dataset.pluginCss = 'dsh-session-manager/main';
+          style.dataset.pluginCss = 'dsh-archive-sessions/main';
           style.textContent = css;
           document.head.appendChild(style);
           return () => style.remove();
-        }, 'dsh-session-manager: styles');
+        }, 'dsh-archive-sessions: styles');
         const t = ctx.locale.bind(NS);
         // Read at render time: the settings shell re-renders outlets on a locale
         // revision bump, so a thunk follows a language switch without re-registering.
@@ -721,7 +721,7 @@ window.__ModuleLoader__.load({
           label: () => t('nav'),
           locale: NS,
           inject: () => ({ t, localeId }),
-        }, () => h(SessionManagerPage, { t, localeId }))), 'dsh-session-manager: settings section');
+        }, () => h(SessionManagerPage, { t, localeId }))), 'dsh-archive-sessions: settings section');
         // Registered beside the page and disposed with it: a nav row without its
         // own glyph is exactly the state this exists to avoid. The shell matches
         // by section id and renders this instead of its default glyph.
@@ -729,7 +729,7 @@ window.__ModuleLoader__.load({
           name: 'settings.section.icon',
           id: SECTION_ID,
           order: 50,
-        }, NavIcon)), 'dsh-session-manager: settings nav icon');
+        }, NavIcon)), 'dsh-archive-sessions: settings nav icon');
       },
     };
   },

@@ -1,3 +1,3 @@
 - insert:
     - id: session-manager
-      name: '@xiaobaga281/dsh-session-manager'
+      name: 'dsh-archive-sessions'

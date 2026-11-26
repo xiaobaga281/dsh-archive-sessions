@@ -1,4 +1,4 @@
-# @xiaobaga281/dsh-session-manager
+# dsh-archive-sessions
 
 **会话管理** —— 在设置里搜索已归档的会话记录，看它们占了多少磁盘，然后多选恢复或永久删除。
 
@@ -42,7 +42,7 @@ Both roots are resolved at request time, in this order:
 
 ```yaml
 - id: session-manager
-  name: '@xiaobaga281/dsh-session-manager'
+  name: 'dsh-archive-sessions'
   config:
     sessionsRoot: 'D:\dsh-data\sessions'
     storageRoot: 'D:\dsh-data\storages'
@@ -64,7 +64,7 @@ Both roots are resolved at request time, in this order:
 From npm:
 
 ```bash
-npm i @xiaobaga281/dsh-session-manager
+npm i dsh-archive-sessions
 ```
 
 Then add it to a profile's `dsh.profile.bundles` list (its `cordis.patch.yml` inserts the Loader row). Installing the package directory through Plugin Manager (`install_bundle`) works too.
@@ -76,7 +76,7 @@ Host-side code changes require an app restart; client code reloads with the page
 ```bash
 npm test      # node --test "test/**/*.test.mjs"  (no dependencies)
 npm run check # node --check on both halves
-npm pack      # → xiaobaga281-dsh-session-manager-1.2.0.tgz（package/ 为根）
+npm pack      # → dsh-archive-sessions-1.2.0.tgz（package/ 为根）
 ```
 
 The tarball contains exactly the `files` list plus `LICENSE`.

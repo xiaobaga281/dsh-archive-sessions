@@ -1,5 +1,5 @@
 /**
- * dsh-session-manager Host half.
+ * dsh-archive-sessions Host half.
  *
  * Registers exact JSON routes on the host webServer that the plugin's Client
  * page fetches: the archived-session listing (title, size, workspace, flags),
@@ -46,7 +46,7 @@ export function apply(ctx, config) {
         // Best-effort pass while this process is on its way out.
         drainTombstones(hctx, settings).catch(() => {});
       };
-    }, 'dsh-session-manager: http routes');
+    }, 'dsh-archive-sessions: http routes');
   });
 }
 

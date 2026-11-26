@@ -16,7 +16,7 @@ import {
 const scratch = [];
 
 async function tempRoot() {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-session-manager-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-archive-sessions-'));
   scratch.push(root);
   return root;
 }
