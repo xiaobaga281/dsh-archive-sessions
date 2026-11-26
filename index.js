@@ -10,21 +10,23 @@
  * the session's durable log directory under the persistence root, its
  * projection-cache checkpoint, and its Workspace membership entry.
  *
- * Two harness facts shape the flow:
+ * Three harness facts shape the flow:
  * - A Session opened in this process stays resident with no public unload API,
  *   so the archive entry is kept while it lives: that entry is what keeps the
  *   leftover out of the conversation list. The entry is dropped later by the
  *   startup drain, once the process that held the Session is gone.
  * - The Web UI groups sessions by Workspace record, which has no per-session
  *   removal API; membership is therefore edited through the live `workspace`
- *   domain the registry already has open (same durable write chain).
+ *   domain the registry already has open (same durable file).
+ * - `connection` is the only authenticator these routes have, so its absence
+ *   fails closed rather than opening a data-destroying endpoint.
  */
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 /** Session ids are `session-<hex|uuid>`; block traversal outright. */
-const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+export const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 const MAX_BODY_BYTES = 256 * 1024;
 
@@ -34,8 +36,11 @@ export function apply(ctx, config) {
     hctx.effect(() => {
       const disposeRoutes = mountRoutes(hctx, settings);
       // A previous run may have queued deletions whose log files were still held
-      // open by that process. Those handles are gone by now, so finish the job.
-      drainTombstones(hctx, settings).catch(() => {});
+      // open by that process. Those handles are gone by now, so finish the job —
+      // then drop the archive entries that no longer have a Session behind them.
+      drainTombstones(hctx, settings)
+        .then(() => reconcileArchived(hctx, settings))
+        .catch(() => {});
       return () => {
         disposeRoutes();
         // Best-effort pass while this process is on its way out.
@@ -62,14 +67,16 @@ function mountRoutes(ctx, config) {
           return;
         }
         if (request.method !== method) {
-          sendJson(response, 405, { ok: false, error: 'method-not-allowed' });
+          sendJson(response, 405, { ok: false, error: 'method-not-allowed' }, { allow: method });
           return;
         }
         try {
           const ids = method === 'GET' ? [] : await readIds(request);
           sendJson(response, 200, await run(ids));
         } catch (error) {
-          sendJson(response, 200, { ok: false, error: errorMessage(error) });
+          // An unexpected failure is not a per-id outcome: answering 200 would
+          // let a client read a failed call as a completed one with no results.
+          sendJson(response, 500, { ok: false, error: errorMessage(error) });
         }
       },
     }),
@@ -81,11 +88,24 @@ function mountRoutes(ctx, config) {
   };
 }
 
-/** The host's own request gate, when the composition publishes one. */
+/**
+ * The host's own request gate.
+ *
+ * `ctx.connection.requestRejection` applies Connection's Host/Origin checks and
+ * browser authentication. A composition that mounts no Connection service has
+ * no way to authenticate the call, and these routes destroy durable data, so a
+ * missing gate is a rejection: an absent service must never read as "allowed".
+ */
 function requestRejection(ctx, request) {
+  let connection;
   try {
-    const connection = ctx.get?.('connection');
-    const rejection = connection?.requestRejection?.(request);
+    connection = ctx.get?.('connection');
+  } catch {
+    return 403;
+  }
+  if (connection === undefined || typeof connection?.requestRejection !== 'function') return 403;
+  try {
+    const rejection = connection.requestRejection(request);
     return typeof rejection === 'number' ? rejection : undefined;
   } catch {
     return 403;
@@ -94,15 +114,18 @@ function requestRejection(ctx, request) {
 
 async function handleList(ctx, config) {
   const records = await ctx.sessionQuery.listSessions();
-  const { archived, pinned } = await readWorkspaceFlags(workspaceStorageRoot(ctx, config));
+  const { archived, pinned } = await readArchivedState(ctx, config);
   const pending = new Set(await readTombstones(tombstonePath(ctx, config)));
-  // One directory scan replaces a per-Session stat, and it also supplies the
-  // size and last-write time the page shows.
-  const index = await sessionDirectoryIndex(persistenceSessionsRoot(ctx, config));
   // The page manages archived records only. Filtering here (rather than in the
   // browser) means titles are folded for the handful of archived Sessions
   // instead of every Session in the corpus — each title read is a log body read.
   const selected = records.filter((record) => archived.has(record.header.id));
+  // One directory scan, narrowed to the archived ids, replaces a per-Session
+  // stat and also supplies the size and last-write time the page shows.
+  const index = await sessionDirectoryIndex(
+    persistenceSessionsRoot(ctx, config),
+    new Set(selected.map((record) => record.header.id)),
+  );
   const titles = await readTitles(ctx, selected.map((record) => record.header.id));
   const items = [];
   let totalBytes = 0;
@@ -133,54 +156,64 @@ async function handleList(ctx, config) {
 }
 
 /**
- * Index every session-owned directory under the persistence root.
+ * Index session-owned directories under the persistence root, for `wanted` ids
+ * only.
  *
  * Layouts handled: `<root>/<project-dir>/<session-id>/` (current) and a flat
- * `<root>/<session-id>/`. Values carry the directory path, its total file bytes,
- * and the newest write time.
+ * `<root>/<session-id>/`. Restricting the walk to the ids the caller will render
+ * keeps a page open at O(archived) instead of O(every Session in the corpus):
+ * the shipped store grows without bound, and every candidate would otherwise be
+ * a directory read plus one stat per file.
  */
-async function sessionDirectoryIndex(root) {
+export async function sessionDirectoryIndex(root, wanted) {
   const index = new Map();
-  let entries;
-  try {
-    entries = await fs.readdir(root, { withFileTypes: true });
-  } catch {
-    return index;
-  }
+  if (!(wanted instanceof Set) || wanted.size === 0) return index;
+  const add = async (dir, id) => {
+    if (index.has(id) || !wanted.has(id)) return;
+    const measured = await measureDirectory(dir);
+    if (measured !== undefined) index.set(id, { dir, ...measured });
+  };
   const projects = [];
-  for (const entry of entries) {
+  for (const entry of await listDirectory(root)) {
     if (!entry.isDirectory()) continue;
-    // A flat layout puts session directories directly under the root.
-    if (SAFE_ID.test(entry.name)) projects.push({ dir: root, base: root });
-    else projects.push({ dir: path.join(root, entry.name), base: root });
-  }
-  for (const project of projects) {
-    let children;
-    try {
-      children = await fs.readdir(project.dir, { withFileTypes: true });
-    } catch {
+    // A session directory sitting directly under the root means the flat layout.
+    if (SAFE_ID.test(entry.name)) {
+      await add(path.join(root, entry.name), entry.name);
       continue;
     }
-    for (const child of children) {
-      if (!child.isDirectory() || !SAFE_ID.test(child.name)) continue;
-      if (index.has(child.name)) continue;
-      const dir = path.join(project.dir, child.name);
-      let bytes = 0;
-      let mtime = 0;
-      try {
-        for (const file of await fs.readdir(dir, { withFileTypes: true })) {
-          if (!file.isFile()) continue;
-          const info = await fs.stat(path.join(dir, file.name));
-          bytes += info.size;
-          if (info.mtimeMs > mtime) mtime = info.mtimeMs;
-        }
-      } catch {
-        continue;
-      }
-      index.set(child.name, { dir, bytes, mtime });
+    projects.push(path.join(root, entry.name));
+  }
+  for (const project of projects) {
+    for (const child of await listDirectory(project)) {
+      if (child.isDirectory()) await add(path.join(project, child.name), child.name);
     }
   }
   return index;
+}
+
+/** Total file bytes and newest write time of one session directory. */
+async function measureDirectory(dir) {
+  let bytes = 0;
+  let mtime = 0;
+  try {
+    for (const file of await fs.readdir(dir, { withFileTypes: true })) {
+      if (!file.isFile()) continue;
+      const info = await fs.stat(path.join(dir, file.name));
+      bytes += info.size;
+      if (info.mtimeMs > mtime) mtime = info.mtimeMs;
+    }
+  } catch {
+    return undefined;
+  }
+  return { bytes, mtime };
+}
+
+async function listDirectory(dir) {
+  try {
+    return await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
 }
 
 /** Total bytes of the files inside one session directory. */
@@ -209,39 +242,55 @@ async function readTitles(ctx, ids) {
   return titles;
 }
 
-async function readWorkspaceFlags(storageRoot) {
+/**
+ * The archived and pinned id sets.
+ *
+ * The live `workspace` domain is authoritative: the registry writes through it,
+ * so it is never behind an in-flight mutation the way the JSON file can be. The
+ * file read stays as the fallback for a composition where the domain is not
+ * open to this plugin.
+ */
+async function readArchivedState(ctx, config) {
   const archived = new Set();
   const pinned = new Set();
+  const collect = (global) => {
+    for (const id of global?.archivedSessionIds ?? []) if (typeof id === 'string') archived.add(id);
+    for (const id of global?.pinnedSessionIds ?? []) if (typeof id === 'string') pinned.add(id);
+    return true;
+  };
   try {
-    const parsed = JSON.parse(await fs.readFile(path.join(storageRoot, 'workspace.json'), 'utf8'));
-    for (const id of parsed?.global?.archivedSessionIds ?? []) if (typeof id === 'string') archived.add(id);
-    for (const id of parsed?.global?.pinnedSessionIds ?? []) if (typeof id === 'string') pinned.add(id);
+    const global = ctx.get?.('storageDomain')?.get?.('workspace')?.global?.get?.();
+    if (global !== undefined && global !== null) {
+      collect(global);
+      return { archived, pinned };
+    }
+  } catch {}
+  try {
+    const parsed = JSON.parse(await fs.readFile(path.join(workspaceStorageRoot(ctx, config), 'workspace.json'), 'utf8'));
+    collect(parsed?.global);
   } catch {}
   return { archived, pinned };
 }
 
 async function handleBatch(ids, operation) {
-  return handleEach(ids, async (id) => {
-    await operation(id);
-  });
+  const { results } = await handleEach(ids, operation);
+  return { ok: results.every((result) => result.ok), results };
 }
 
 async function handleDelete(ctx, config, ids) {
   const sessionsRoot = persistenceSessionsRoot(ctx, config);
   const projectionDir = path.join(workspaceStorageRoot(ctx, config), 'session_projcache', 'sessions');
   const tombstones = tombstonePath(ctx, config);
+  // Read once per request: the guard below must not re-read the corpus per id.
+  const { archived, pinned } = await readArchivedState(ctx, config);
   let freedBytes = 0;
-  const result = await handleEach(ids, async (id) => {
-    // Only a turn that is actually running blocks deletion. A Session that was
-    // merely opened (and still resident in `ctx.sessions`) is idle: archiving it
-    // already ended its work, so its log is safe to remove.
-    const agent = ctx.get?.('agents')?.get?.(id);
-    if (agent?.status === 'running') throw fail('session-running');
-    // Keep the archive entry for the whole operation: it is what hides the
-    // Session from the sidebar. Unarchiving first would surface the record again
-    // in the conversation list whenever the log itself cannot be removed yet.
-    // Archive again only to stop leftover activity; it tolerates an archived id.
-    try { await ctx.workspaceRegistry.archiveSession(id, { stopActivity: true }); } catch {}
+  const warnings = [];
+  const { results } = await handleEach(ids, async (id) => {
+    // This page is the archived-record manager. An unarchived Session is not
+    // this endpoint's to destroy, even when the id is otherwise well formed:
+    // deleting one would erase a conversation the user still has in the list.
+    if (!archived.has(id)) throw fail('not-archived');
+    if (sessionIsBusy(ctx, id)) throw fail('session-running');
     const directory = await findSessionDirectory(sessionsRoot, id);
     if (directory === undefined) {
       // Nothing durable is left: either an earlier delete already removed the log
@@ -249,13 +298,13 @@ async function handleDelete(ctx, config, ids) {
       // The operation succeeds, but the archive entry STAYS: it is the only thing
       // that keeps a resident Session out of the conversation list. Clearing it
       // resurfaced the ghost until the user re-archived it by hand.
-      try { await ctx.workspaceRegistry.unpinSession?.(id); } catch {}
+      if (pinned.has(id)) await bestEffort(id, 'unpin', warnings, () => ctx.workspaceRegistry.unpinSession?.(id));
       return;
     }
+    let bytes;
     try {
-      const bytes = await directoryBytes(directory);
+      bytes = await directoryBytes(directory);
       await removeDirectory(directory);
-      freedBytes += bytes;
     } catch (error) {
       if (error?.code !== 'storage-busy') throw error;
       // Windows keeps a logged-in Session's write handle open until the process
@@ -265,25 +314,56 @@ async function handleDelete(ctx, config, ids) {
       await addTombstone(tombstones, id);
       throw fail('delete-queued');
     }
+    freedBytes += bytes;
     // The log is gone. Keep the archive entry while the Session may still be
     // resident in `ctx.sessions` (the harness has no API to unload one): the
     // archive set is the only thing hiding it from the conversation list.
     // The startup drain clears the bookkeeping once the process holding the
     // Session is gone, so the sets do not grow unbounded.
-    try { await ctx.workspaceRegistry.unpinSession?.(id); } catch {}
+    if (pinned.has(id)) await bestEffort(id, 'unpin', warnings, () => ctx.workspaceRegistry.unpinSession?.(id));
     await addTombstone(tombstones, id);
     // Drop the Workspace membership too. The sidebar groups by workspace record,
     // so a leftover `sessionIds` entry keeps listing a Session whose log no
     // longer exists — which read as "the delete restored my conversation".
-    await dropWorkspaceMembership(ctx, id);
-    // Projection checkpoints and stale cache rows are derived data: best effort.
-    try { await fs.rm(path.join(projectionDir, `${id}.json`), { force: true }); } catch {}
+    await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
+    // Projection checkpoints are derived data: a failure must not fail the delete.
+    await bestEffort(id, 'projection-cache', warnings, () => fs.rm(path.join(projectionDir, `${id}.json`), { force: true }));
   });
+  // Queued deletions are outcomes the user asked for, not failures; remap them
+  // before the aggregate verdict, or a fully queued batch reports ok: false.
+  const mapped = results.map((entry) => entry.reason === 'delete-queued' ? { id: entry.id, ok: true, pending: true } : entry);
   return {
-    ...result,
+    ok: mapped.every((entry) => entry.ok),
     freedBytes,
-    results: result.results.map((entry) => entry.reason === 'delete-queued' ? { id: entry.id, ok: true, pending: true } : entry),
+    warnings,
+    results: mapped,
   };
+}
+
+/**
+ * Whether a Session still has work that owns its log.
+ *
+ * Two records are consulted, because neither is sufficient alone: the live
+ * Agent's `status` (the driver reports `idle` between turns), and the recorded
+ * turn boundary, which also covers a turn parked on an approval or a question.
+ * Only a resident Session is asked — an on-disk-only log cannot have work in
+ * flight, so a log left open by a crash stays deletable.
+ */
+function sessionIsBusy(ctx, id) {
+  const agents = ctx.get?.('agents');
+  const agent = agents?.get?.(id);
+  if (agent !== undefined) {
+    const status = agent?.status;
+    if (typeof status === 'string' && status !== 'idle') return true;
+  }
+  const session = ctx.get?.('sessions')?.get?.(id);
+  if (session !== undefined && typeof agents?.turnBoundaryOf === 'function') {
+    try {
+      const open = agents.turnBoundaryOf(session)?.openTurnStartSeq;
+      if (open !== null && open !== undefined) return true;
+    } catch {}
+  }
+  return false;
 }
 
 /**
@@ -292,23 +372,35 @@ async function handleDelete(ctx, config, ids) {
  * `WorkspaceRegistry` has no per-session removal API (session deletion is not a
  * capability it owns), so this updates the live `workspace` domain the registry
  * already has open: the write goes through the same durable chain and the
- * registry's cached view follows it.
+ * registry's cached view follows it. The shape is checked before writing, so a
+ * future domain revision fails here instead of corrupting a record.
  */
 async function dropWorkspaceMembership(ctx, id) {
+  const domain = ctx.get?.('storageDomain')?.get?.('workspace');
+  const table = domain?.table?.('workspaces');
+  if (!table || typeof table.entries !== 'function' || typeof table.update !== 'function') return 0;
+  let touched = 0;
+  for (const [key, record] of table.entries()) {
+    if (record === null || typeof record !== 'object') continue;
+    const sessionIds = record.sessionIds;
+    if (!Array.isArray(sessionIds) || !sessionIds.includes(id)) continue;
+    await table.update(key, (current) => {
+      const ids = Array.isArray(current?.sessionIds) ? current.sessionIds : [];
+      if (!ids.includes(id)) return current;
+      return { ...current, sessionIds: ids.filter((entry) => entry !== id) };
+    });
+    touched += 1;
+  }
+  return touched;
+}
+
+/** Run one cleanup step whose failure must be reported but not fail the delete. */
+async function bestEffort(id, step, warnings, operation) {
   try {
-    const domain = ctx.get?.('storageDomain')?.get?.('workspace');
-    const table = domain?.table?.('workspaces');
-    if (!table || typeof table.entries !== 'function' || typeof table.update !== 'function') return;
-    for (const [key, record] of table.entries()) {
-      const sessionIds = Array.isArray(record?.sessionIds) ? record.sessionIds : [];
-      if (!sessionIds.includes(id)) continue;
-      await table.update(key, (current) => {
-        const ids = Array.isArray(current?.sessionIds) ? current.sessionIds : [];
-        if (!ids.includes(id)) return current;
-        return { ...current, sessionIds: ids.filter((entry) => entry !== id) };
-      });
-    }
-  } catch {}
+    await operation();
+  } catch (error) {
+    warnings.push({ id, step, reason: errorMessage(error) });
+  }
 }
 
 /** Remove a directory tree, retrying briefly while a Windows write handle drains. */
@@ -335,7 +427,7 @@ function tombstonePath(ctx, config) {
   return path.join(workspaceStorageRoot(ctx, config), 'session-manager', 'pending-deletions.json');
 }
 
-async function readTombstones(file) {
+export async function readTombstones(file) {
   try {
     const parsed = JSON.parse(await fs.readFile(file, 'utf8'));
     return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string' && SAFE_ID.test(id)) : [];
@@ -344,7 +436,7 @@ async function readTombstones(file) {
   }
 }
 
-async function writeTombstones(file, ids) {
+export async function writeTombstones(file, ids) {
   try {
     if (ids.length === 0) {
       await fs.rm(file, { force: true });
@@ -373,6 +465,9 @@ async function drainTombstones(ctx, config) {
   const projectionDir = path.join(workspaceStorageRoot(ctx, config), 'session_projcache', 'sessions');
   const remaining = [];
   for (const id of ids) {
+    // A cleanup step that fails keeps the id queued, so the next start retries
+    // instead of leaving a membership entry pointing at a removed log.
+    const warnings = [];
     try {
       const directory = await findSessionDirectory(sessionsRoot, id);
       if (directory !== undefined) {
@@ -387,19 +482,58 @@ async function drainTombstones(ctx, config) {
         try { await ctx.workspaceRegistry.unarchiveSession(id); } catch {}
         try { await ctx.workspaceRegistry.unpinSession?.(id); } catch {}
       }
-      await dropWorkspaceMembership(ctx, id);
-      try { await fs.rm(path.join(projectionDir, `${id}.json`), { force: true }); } catch {}
+      await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
+      await bestEffort(id, 'projection-cache', warnings, () => fs.rm(path.join(projectionDir, `${id}.json`), { force: true }));
     } catch {
-      // Still locked: keep it archived so the record never resurfaces in the
-      // conversation list while it is waiting for a later drain.
-      try { await ctx.workspaceRegistry.archiveSession(id, { stopActivity: true }); } catch {}
-      remaining.push(id);
+      warnings.push({ id, step: 'log', reason: 'locked' });
     }
+    if (warnings.length === 0) continue;
+    // Keep it archived so the record never resurfaces in the conversation list
+    // while it waits for a later drain.
+    if (warnings.some((warning) => warning.step === 'log')) {
+      try { await ctx.workspaceRegistry.archiveSession(id, { stopActivity: true }); } catch {}
+    }
+    remaining.push(id);
   }
   await writeTombstones(file, remaining);
 }
 
-async function handleEach(ids, operation) {
+/**
+ * Drop archive entries that no longer have a Session behind them.
+ *
+ * A Session deleted while it was resident keeps its archive entry — that entry
+ * is what hid it — and a log removed by anything else leaves the same residue.
+ * Such an id is invisible on this page (it lists records, not bare ids) and can
+ * never be restored, deleted, or even seen again, so the archived set slowly
+ * fills with ids that name nothing. The corpus listing is the authority: an id
+ * absent from it, and not resident in this process, has nothing left to hide.
+ */
+async function reconcileArchived(ctx, config) {
+  const { archived } = await readArchivedState(ctx, config);
+  if (archived.size === 0) return;
+  // A failed listing must never be read as "nothing exists": that would unarchive
+  // every record the corpus failed to mention.
+  let corpus;
+  try {
+    const records = await ctx.sessionQuery.listSessions();
+    corpus = new Set(records.map((record) => record.header.id));
+  } catch {
+    return;
+  }
+  const projectionDir = path.join(workspaceStorageRoot(ctx, config), 'session_projcache', 'sessions');
+  const warnings = [];
+  for (const id of archived) {
+    if (corpus.has(id)) continue;
+    if (ctx.get?.('sessions')?.get?.(id) !== undefined) continue;
+    if (ctx.get?.('agents')?.get?.(id) !== undefined) continue;
+    try { await ctx.workspaceRegistry.unarchiveSession(id); } catch {}
+    try { await ctx.workspaceRegistry.unpinSession?.(id); } catch {}
+    await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
+    await bestEffort(id, 'projection-cache', warnings, () => fs.rm(path.join(projectionDir, `${id}.json`), { force: true }));
+  }
+}
+
+export async function handleEach(ids, operation) {
   const results = [];
   for (const raw of Array.isArray(ids) ? ids : []) {
     const id = typeof raw === 'string' ? raw : '';
@@ -414,7 +548,7 @@ async function handleEach(ids, operation) {
       results.push({ id, ok: false, reason: error?.code ?? errorMessage(error) });
     }
   }
-  return { ok: results.every((result) => result.ok), results };
+  return { results };
 }
 
 function fail(code) {
@@ -426,13 +560,7 @@ function fail(code) {
 /** Locate the session-owned directory: <root>/<project-dir>/<id>. */
 async function findSessionDirectory(root, id) {
   const candidates = [path.join(root, id)];
-  let entries;
-  try {
-    entries = await fs.readdir(root, { withFileTypes: true });
-  } catch {
-    entries = [];
-  }
-  for (const entry of entries) {
+  for (const entry of await listDirectory(root)) {
     if (entry.isDirectory()) candidates.push(path.join(root, entry.name, id));
   }
   for (const candidate of candidates) {
@@ -457,7 +585,13 @@ function workspaceStorageRoot(ctx, config) {
   return path.join(dshHome(), 'storages');
 }
 
-/** Resolved config of the named package's Loader row, if the editor is mounted. */
+/**
+ * Resolved config of the named package's Loader row, if the editor is mounted.
+ *
+ * Layers apply in the editor's own order: the row's own `config`, then what the
+ * composition inherited, then the user's override. A later matching row wins,
+ * which is what a user changing the path expects.
+ */
 function rowConfig(ctx, packageName) {
   try {
     const editor = ctx.get?.('configEditor');
@@ -465,9 +599,8 @@ function rowConfig(ctx, packageName) {
     let merged = {};
     for (const item of editor.configuration() ?? []) {
       const name = item?.entry?.name ?? item?.entry?.id ?? '';
-      if (typeof name === 'string' && name.includes(packageName)) {
-        merged = { ...item.inherited, ...item.override, ...merged };
-      }
+      if (typeof name !== 'string' || !name.includes(packageName)) continue;
+      merged = { ...merged, ...item.entry?.config, ...item.inherited, ...item.override };
     }
     return merged;
   } catch {
@@ -494,10 +627,11 @@ async function readIds(request) {
   return Array.isArray(parsed?.ids) ? parsed.ids : [];
 }
 
-function sendJson(response, status, payload) {
+function sendJson(response, status, payload, headers = {}) {
   response.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
+    ...headers,
   });
   response.end(JSON.stringify(payload));
 }

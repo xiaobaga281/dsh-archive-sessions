@@ -1,0 +1,106 @@
+# Changelog
+
+## 1.2.0
+
+A review pass over safety, structure, and the page itself. Every item is enforced
+or rendered in the shipped code, not described in advance.
+
+### Security
+
+- **The HTTP routes fail closed.** A composition that mounts no `connection`
+  service previously read as "allowed" (the optional lookup returned `undefined`,
+  the same value the caller used for "no rejection"). These routes delete durable
+  data, so a missing gate is now a `403`.
+- **Delete refuses unarchived sessions.** The endpoint re-reads the archived set
+  and answers `not-archived` for any id outside it, so a well-formed id can no
+  longer destroy a conversation the user still sees in the sidebar.
+
+### Correctness
+
+- **The running guard covers parked turns.** It reads the recorded turn boundary
+  in addition to `agent.status`, so a turn waiting on an approval or a question is
+  no longer deletable underneath the user. Sessions that are not resident are not
+  asked, so a log left by a crash stays deletable.
+- **The dead archive call is gone.** `archiveSession(id, { stopActivity: true })`
+  never ran its activity check or stop dispatch for an already-archived id — the
+  whole set this page handles — so the comment claiming it stopped leftover
+  activity was wrong. The honest refusal above replaces it.
+- **Queued deletions no longer report `ok: false`.** The per-id results are
+  remapped before the aggregate verdict, so a fully queued batch reads as what it
+  is: accepted.
+- **A failed call can no longer read as a clean no-op.** An unexpected handler
+  failure answers `500` instead of `200 { ok: false }`, and the page rejects a
+  response without a per-id result list — before, either path rendered as
+  "0 succeeded, 0 failed" in the success color.
+- **A custom root is honoured.** `rowConfig` now reads the row's own `config` and
+  lets the last matching row win; before, a `root` set on the persistence row was
+  ignored and the plugin worked on `~/.dsh` anyway.
+
+### Structure
+
+- **The nav glyph uses `settings.section.icon`.** ~150 lines of DOM surgery — a
+  `document.body` `MutationObserver` with `characterData: true`, matching nav rows
+  by their visible label and hiding the shell's gear — are replaced by one slot
+  registration that the settings shell addresses by section id. The observer also
+  fired on every streamed token in the app; that cost is gone.
+- **Listing is O(archived).** The directory index is scoped to the ids the page
+  will render instead of statting every session directory in the corpus on every
+  open.
+- **The table no longer scrolls or clips.** The columns shrink and truncate with
+  ellipsis instead; full values stay reachable through the row's own tooltips.
+- **The startup drain also sweeps residue.** After the queued deletions, archive
+  entries with no Session behind them (the corpus is the authority) lose their
+  workspace membership and projection checkpoint, so a deleted session cannot
+  survive as invisible bookkeeping.
+- **Silent failures are surfaced.** Pin, membership, and projection-cache cleanup
+  still cannot fail a delete, but each failure is returned as a `warnings` entry
+  and listed on the page. The startup drain keeps an id queued when a cleanup step
+  fails, instead of forgetting it.
+- **The live archived set is authoritative.** The set is read from the open
+  `workspace` domain first and from `workspace.json` only as a fallback, so an
+  in-flight mutation cannot make a just-archived session look undeletable.
+- **Exported pure helpers + `test/host.test.mjs`** (`npm test`, no dependencies).
+
+### Interface
+
+- **The confirm button is actually red.** `.sm-btn-primary`/`.sm-btn-danger` had
+  equal specificity with the danger rule first, so the destructive confirm painted
+  as a brand-colored primary button. The filled variant now uses the inverted label
+  token, so its text stays legible on the fill in both themes.
+- **The confirm bar is keyboard-safe.** It is an `alertdialog` with an accessible
+  name, focus lands on Cancel (never on the destructive button), and Escape
+  dismisses it.
+- **Selection is visible and honest.** Selected rows carry a background, the
+  select-all box reports the mixed state, and a selection that survives a search
+  change states how many selected records are not on screen — the confirm sentence
+  used to name 12 records beside a "3 listed" total with no explanation.
+- **Totals match what is on screen.** The count and bytes above the table describe
+  the current filter instead of pairing a filtered count with the archived total.
+- **Sortable headers.** `Created` and `Size` sort on the whole header cell (not
+  just the label), expose `aria-sort`, and the choice survives a remount.
+- **The table scrolls instead of clipping, for real.** The column floor is above
+  the grid's own minimum width, so the size column can no longer be cut off with
+  no scrollbar able to reach it.
+- **Table semantics.** The grid is a `table` with `row`/`columnheader`/`cell`
+  roles; rows have a hover state.
+- **Warnings are styled as warnings.** A cleanup that did not finish renders in
+  the warn color, its steps are localized instead of leaking host ids
+  (`membership`, `projection-cache`), and a still-locked file has its own message
+  instead of reusing "delete failed, please retry".
+- **Dates follow the DSH locale** instead of the browser locale.
+- **Smaller things.** A GB tier for large sessions, no repeated "Archived" badge
+  on an archived-only page, select-all disabled when the list is empty, and no
+  layout jump from an empty selection label.
+- **Locale metadata no longer claims archiving**, which this page cannot do.
+
+## 1.1.0
+
+- Restore and permanent delete for archived sessions, search, multi-select, per-row
+  sizes and a total.
+- Queued deletions for logs still held open by the running process, retried at the
+  next start.
+- Original nav glyph, icon, and bilingual metadata.
+
+## 1.0.0
+
+- First release: the archived-session list page.

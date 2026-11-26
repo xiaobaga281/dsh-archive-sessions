@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Session Manager",
-    "description": "Adds a Session Manager page to Settings: search session records, multi-select them, and archive, restore, or permanently delete them."
+    "description": "Adds a Session Manager page to Settings: search archived session records, see how much disk they hold, and restore or permanently delete them."
   }
 }

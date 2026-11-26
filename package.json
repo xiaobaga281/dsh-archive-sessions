@@ -1,8 +1,8 @@
 {
-  "name": "@local/dsh-session-manager",
-  "version": "1.1.0",
+  "name": "@xiaobaga281/dsh-session-manager",
+  "version": "1.2.0",
   "displayName": "会话管理",
-  "description": "Session management settings page: search archived Harness sessions, see their size, then restore or permanently delete them with multi-select.",
+  "description": "会话管理：搜索已归档的会话记录、查看它们占用了多少磁盘，然后多选恢复或永久删除 / Session Manager for DeepSeek Harness: search archived sessions, see their on-disk size, then restore or permanently delete them with multi-select.",
   "type": "module",
   "icon": "./icon.svg",
   "exports": {
@@ -10,6 +10,7 @@
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
+    "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
   "files": [
@@ -18,8 +19,15 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
   ],
+  "scripts": {
+    "check": "node --check index.js && node --check client.js",
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "prepublishOnly": "npm run check && npm test"
+  },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {
@@ -33,12 +41,19 @@
   },
   "keywords": [
     "dsh",
+    "dsh-plugin",
     "dsh-bundle",
+    "deepseek-harness",
     "cordis",
     "session",
     "session-manager",
+    "archive",
     "settings"
   ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",

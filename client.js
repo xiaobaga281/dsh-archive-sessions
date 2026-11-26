@@ -1,10 +1,11 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-session-manager',
+  id: '@xiaobaga281/dsh-session-manager',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const PLUGIN_ID = '@local/dsh-session-manager';
+    const PLUGIN_ID = '@xiaobaga281/dsh-session-manager';
     const NS = 'dsh-session-manager';
+    const SECTION_ID = 'session-manager';
 
     const dicts = {
       zh: {
@@ -16,11 +17,12 @@ window.__ModuleLoader__.load({
         colWorkspace: '工作目录',
         colCreated: '创建时间',
         colSize: '大小',
-        badgeArchived: '已归档',
+        sortHint: '点击切换排序',
         badgeRunning: '驻留内存',
         badgePinned: '已固定',
         selectAll: '全选',
         selected: '已选择 {n} 条',
+        selectedHidden: '（{n} 条未在当前列表显示）',
         totalLine: '共 {n} 条，占用 {size}',
         restore: '恢复',
         remove: '删除',
@@ -28,6 +30,7 @@ window.__ModuleLoader__.load({
         confirm: '确认删除',
         cancel: '取消',
         empty: '没有已归档的会话记录',
+        noMatch: '没有匹配的记录',
         loading: '加载中…',
         loadFailed: '加载失败：',
         busy: '处理中…',
@@ -35,10 +38,16 @@ window.__ModuleLoader__.load({
         freed: '，释放 {size}',
         queued: '{n} 条已删除；界面残留将在下次启动应用时自动清除',
         pendingLine: '{n} 条记录已删除，残留的空列表项将在下次启动应用时自动清除',
+        warningsLine: '{n} 处清理未完成（日志已删除，不影响结果）：',
+        stepUnpin: '取消固定',
+        stepMembership: '移出工作区列表',
+        stepProjection: '清理投影缓存',
+        stepLog: '删除日志文件',
         reasonLive: '会话正在运行，请先停止后再删除',
-        reasonAgent: '智能体正在运行',
+        reasonNotArchived: '该会话未归档，本页不处理',
         reasonNoStorage: '记录不存在（可能已被删除）',
         reasonInvalid: '无效的会话 ID',
+        reasonLocked: '文件仍被占用，将在下次启动应用时重试',
         reasonBusy: '删除失败，请重试',
       },
       en: {
@@ -50,11 +59,12 @@ window.__ModuleLoader__.load({
         colWorkspace: 'Workspace',
         colCreated: 'Created',
         colSize: 'Size',
-        badgeArchived: 'Archived',
+        sortHint: 'Click to sort',
         badgeRunning: 'In memory',
         badgePinned: 'Pinned',
         selectAll: 'Select all',
         selected: '{n} selected',
+        selectedHidden: ' ({n} not shown in the current list)',
         totalLine: '{n} records, {size}',
         restore: 'Restore',
         remove: 'Delete',
@@ -62,6 +72,7 @@ window.__ModuleLoader__.load({
         confirm: 'Delete',
         cancel: 'Cancel',
         empty: 'No archived sessions',
+        noMatch: 'No matching records',
         loading: 'Loading…',
         loadFailed: 'Failed to load: ',
         busy: 'Working…',
@@ -69,10 +80,16 @@ window.__ModuleLoader__.load({
         freed: ', freed {size}',
         queued: '{n} deleted; leftover empty list entries clear themselves on the next app start',
         pendingLine: '{n} deleted — leftover empty list entries clear themselves the next time the app starts',
+        warningsLine: '{n} cleanup step(s) did not finish (the log is gone; the result stands):',
+        stepUnpin: 'unpin',
+        stepMembership: 'workspace membership',
+        stepProjection: 'projection cache',
+        stepLog: 'log file',
         reasonLive: 'session is running — stop it first',
-        reasonAgent: 'agent is running',
+        reasonNotArchived: 'session is not archived — this page does not manage it',
         reasonNoStorage: 'record does not exist (possibly already deleted)',
         reasonInvalid: 'invalid session id',
+        reasonLocked: 'file still locked — retried the next time the app starts',
         reasonBusy: 'delete failed — please retry',
       },
     };
@@ -89,24 +106,36 @@ window.__ModuleLoader__.load({
 .sm-btn:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); }
 .sm-btn:disabled { opacity: 0.45; cursor: default; }
 .sm-btn-danger { border-color: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-state-error-primary); }
-.sm-btn-primary { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-brand-primary); color: var(--dsw-alias-bg-base); }
+.sm-btn-danger-fill { border-color: var(--dsw-alias-state-error-primary); background: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-label-primary-inverted, #fff); font-weight: 600; }
+.sm-btn-danger-fill:hover:not(:disabled) { background: var(--dsw-alias-state-error-secondary); border-color: var(--dsw-alias-state-error-secondary); }
+.sm-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
 .sm-status { font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .sm-status-error { color: var(--dsw-alias-state-error-primary); }
+.sm-status-warn { color: var(--dsw-alias-state-warn-primary); }
 .sm-status-ok { color: var(--dsw-alias-state-success-primary); }
-.sm-confirm { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--dsw-radius-md, 12px); border: 1px solid var(--dsw-alias-state-error-primary); background: var(--dsw-alias-bg-layer-1); font-size: 13px; }
+.sm-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--dsw-radius-md, 12px); border: 1px solid var(--dsw-alias-state-error-primary); background: var(--dsw-alias-bg-layer-1); font-size: 13px; }
 .sm-table { border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-md, 12px) !important; background: var(--dsw-alias-bg-layer-1); overflow: hidden; }
-.sm-row { display: grid; grid-template-columns: 34px minmax(200px, 2fr) minmax(150px, 2fr) 140px 84px; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--dsw-alias-border-l1); font-size: 13px; }
-.sm-row:first-child { border-top: 0; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 12px; border-radius: var(--dsw-radius-md, 12px) var(--dsw-radius-md, 12px) 0 0; }
-.sm-row:last-child { border-radius: 0 0 var(--dsw-radius-md, 12px) var(--dsw-radius-md, 12px); }
+.sm-row { display: grid; grid-template-columns: 30px minmax(0, 2fr) minmax(0, 1.6fr) minmax(104px, max-content) minmax(72px, max-content); align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--dsw-alias-border-l1); font-size: 13px; }
+.sm-row-head { border-top: 0; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 12px; border-radius: var(--dsw-radius-md, 12px) var(--dsw-radius-md, 12px) 0 0; }
+.sm-row-body:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.sm-row-body[data-selected] { background: var(--dsw-alias-bg-layer-2); }
+.sm-row-body:last-child { border-radius: 0 0 var(--dsw-radius-md, 12px) var(--dsw-radius-md, 12px); }
 .sm-cell-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .sm-session-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sm-session-id { font-size: 11px; color: var(--dsw-alias-label-secondary); font-family: ui-monospace, Consolas, monospace; }
-.sm-cell-path { font-size: 12px; color: var(--dsw-alias-label-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: ui-monospace, Consolas, monospace; }
-.sm-cell-date { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.sm-session-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sm-session-id { font-size: 11px; color: var(--dsw-alias-label-secondary); font-family: ui-monospace, Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sm-badges { display: inline-flex; flex: none; gap: 6px; }
+.sm-cell-path { font-size: 12px; color: var(--dsw-alias-label-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-family: ui-monospace, Consolas, monospace; }
+.sm-cell-date { font-size: 12px; color: var(--dsw-alias-label-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sm-cell-num { text-align: right; font-variant-numeric: tabular-nums; }
 .sm-badges { display: inline-flex; gap: 6px; margin-left: 8px; vertical-align: middle; }
 .sm-badge { font-size: 10px; line-height: 16px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); white-space: nowrap; }
-.sm-badge-archived { color: var(--dsw-alias-state-warn-primary); border-color: var(--dsw-alias-state-warn-primary); }
 .sm-badge-running { color: var(--dsw-alias-state-success-primary); border-color: var(--dsw-alias-state-success-primary); }
+.sm-sort { display: inline-flex; align-items: center; justify-content: flex-start; gap: 4px; width: 100%; box-sizing: border-box; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.sm-sort:hover { color: var(--dsw-alias-label-primary); }
+.sm-sort:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.sm-sort-end { justify-content: flex-end; }
+.sm-sort-mark { font-size: 9px; }
 .sm-result-detail { font-size: 12px; color: var(--dsw-alias-label-secondary); white-space: pre-wrap; word-break: break-all; }
 .sm-empty { padding: 22px; text-align: center; color: var(--dsw-alias-label-secondary); font-size: 13px; border-radius: 0 0 var(--dsw-radius-md, 12px) var(--dsw-radius-md, 12px); }
 .sm-checkbox { width: 15px; height: 15px; accent-color: var(--dsw-alias-brand-primary); cursor: pointer; }
@@ -134,13 +163,27 @@ window.__ModuleLoader__.load({
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body) throw new Error(body?.error ?? `HTTP ${response.status}`);
+      // A per-id outcome list is the only shape this page can report; anything
+      // else means the request failed before it reached the ids, and reading it
+      // as "0 succeeded, 0 failed" would show a failed call as a clean no-op.
+      if (!Array.isArray(body.results)) throw new Error(body.error ?? 'malformed-response');
       return body;
     }
 
-    function fmtDate(value) {
+    /** `locale` is the DSH language id, so dates follow the UI, not the browser. */
+    function fmtDate(value, locale) {
       if (value === null || value === undefined) return '—';
       const date = new Date(typeof value === 'number' ? value : String(value));
-      return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+      if (Number.isNaN(date.getTime())) return String(value);
+      const tag = locale === 'zh' ? 'zh-CN' : locale;
+      try {
+        return date.toLocaleString(tag, {
+          year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit',
+        });
+      } catch {
+        return date.toLocaleString();
+      }
     }
 
     function fmtBytes(value) {
@@ -148,21 +191,27 @@ window.__ModuleLoader__.load({
       if (bytes <= 0) return '—';
       if (bytes < 1024) return `${bytes} B`;
       if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+      if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+      return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
     }
 
-    function badge(t, kind, label) {
+    function badge(kind, label) {
       return h('span', { className: `sm-badge sm-badge-${kind}` }, label);
     }
 
+    function num(value) {
+      return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+    }
+
     /**
-     * Last list result, kept across mounts of the settings section. Re-entering
-     * the page paints this immediately and refreshes in the background, so the
-     * archived list never flashes an empty frame first.
+     * Last list result and the chosen sort, kept across mounts of the settings
+     * section. Re-entering the page paints this immediately and refreshes in the
+     * background, so the archived list never flashes an empty frame first.
      */
     const listCache = { items: [], totalBytes: 0, at: 0 };
+    const viewState = { sort: { key: 'created', dir: 'desc' } };
 
-    function SessionManagerPage({ t }) {
+    function SessionManagerPage({ t, localeId }) {
       const [items, setItems] = React.useState(() => listCache.items);
       const [loading, setLoading] = React.useState(listCache.at === 0);
       const [loaded, setLoaded] = React.useState(listCache.at > 0);
@@ -172,7 +221,14 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(false);
       const [confirming, setConfirming] = React.useState(false);
       const [result, setResult] = React.useState(null);
+      const [sort, setSort] = React.useState(() => viewState.sort);
       const [totalBytes, setTotalBytes] = React.useState(listCache.totalBytes);
+      const selectAllRef = React.useRef(null);
+      const cancelRef = React.useRef(null);
+
+      React.useEffect(() => {
+        viewState.sort = sort;
+      }, [sort]);
 
       const refresh = React.useCallback(async (options = {}) => {
         // A silent refresh repaints from data already on screen, so returning to
@@ -227,12 +283,50 @@ window.__ModuleLoader__.load({
         });
       }, [items, query]);
 
+      /** Rows in the chosen order; the largest or newest is what people come for. */
+      const sorted = React.useMemo(() => {
+        const rows = [...visible];
+        const direction = sort.dir === 'asc' ? 1 : -1;
+        rows.sort((left, right) => {
+          const a = sort.key === 'size' ? num(left.bytes) : num(left.createdAt);
+          const b = sort.key === 'size' ? num(right.bytes) : num(right.createdAt);
+          if (a === b) return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+          return (a - b) * direction;
+        });
+        return rows;
+      }, [visible, sort]);
+
+      const visibleBytes = React.useMemo(
+        () => sorted.reduce((sum, item) => sum + num(item.bytes), 0),
+        [sorted],
+      );
+
       const selectedCount = selected.size;
-      const allVisibleSelected = visible.length > 0 && visible.every((item) => selected.has(item.id));
+      const allVisibleSelected = sorted.length > 0 && sorted.every((item) => selected.has(item.id));
+      // A selection survives a search change on purpose (pick rows, narrow the
+      // list, pick more), so the count and the listed rows can legitimately
+      // disagree. Saying how many are not on screen is what keeps the confirm
+      // sentence honest about what the button will delete.
+      const hiddenSelected = Math.max(0, selectedCount - sorted.reduce(
+        (count, item) => count + (selected.has(item.id) ? 1 : 0),
+        0,
+      ));
       const selectedBytes = items.reduce(
-        (sum, item) => (selected.has(item.id) ? sum + (typeof item.bytes === 'number' ? item.bytes : 0) : sum),
+        (sum, item) => (selected.has(item.id) ? sum + num(item.bytes) : sum),
         0,
       );
+
+      React.useEffect(() => {
+        const box = selectAllRef.current;
+        if (box) box.indeterminate = selectedCount > 0 && !allVisibleSelected;
+      }, [selectedCount, allVisibleSelected]);
+
+      React.useEffect(() => {
+        if (!confirming) return;
+        // Focus the safe answer: a destructive confirm must not be one Enter away
+        // from the click that opened the bar.
+        cancelRef.current?.focus?.();
+      }, [confirming]);
 
       const toggle = (id) => {
         setSelected((prev) => {
@@ -245,24 +339,40 @@ window.__ModuleLoader__.load({
 
       const toggleAll = () => {
         setSelected((prev) => {
-          if (visible.length > 0 && visible.every((item) => prev.has(item.id))) {
+          if (sorted.length > 0 && sorted.every((item) => prev.has(item.id))) {
             const next = new Set(prev);
-            for (const item of visible) next.delete(item.id);
+            for (const item of sorted) next.delete(item.id);
             return next;
           }
           const next = new Set(prev);
-          for (const item of visible) next.add(item.id);
+          for (const item of sorted) next.add(item.id);
           return next;
         });
       };
 
+      /** A fresh key starts descending: the largest or newest is what people look for. */
+      const toggleSort = (key) => {
+        setSort((prev) => prev.key === key
+          ? { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' }
+          : { key, dir: 'desc' });
+      };
+
       const reasonText = (reason) => {
-        if (reason === 'session-running' || reason === 'session-live') return t('reasonLive');
-        if (reason === 'agent-running') return t('reasonAgent');
+        if (reason === 'session-running' || reason === 'session-live' || reason === 'agent-running') return t('reasonLive');
+        if (reason === 'not-archived') return t('reasonNotArchived');
         if (reason === 'storage-not-found') return t('reasonNoStorage');
         if (reason === 'storage-busy') return t('reasonBusy');
+        if (reason === 'locked') return t('reasonLocked');
         if (reason === 'invalid-session-id') return t('reasonInvalid');
         return reason;
+      };
+
+      const stepText = (step) => {
+        if (step === 'unpin') return t('stepUnpin');
+        if (step === 'membership') return t('stepMembership');
+        if (step === 'projection-cache') return t('stepProjection');
+        if (step === 'log') return t('stepLog');
+        return step;
       };
 
       const runAction = React.useCallback(
@@ -276,13 +386,23 @@ window.__ModuleLoader__.load({
             const results = Array.isArray(body.results) ? body.results : [];
             const failed = results.filter((entry) => entry.ok !== true);
             const queued = results.filter((entry) => entry.ok === true && entry.pending === true);
+            const warnings = Array.isArray(body.warnings) ? body.warnings : [];
             const doneCount = results.length - failed.length - queued.length;
             const lines = [];
             if (queued.length > 0) lines.push(t('queued').replace('{n}', String(queued.length)));
             for (const entry of failed) lines.push(`${entry.id}: ${reasonText(entry.reason)}`);
+            if (warnings.length > 0) {
+              lines.push(t('warningsLine').replace('{n}', String(warnings.length)));
+              for (const warning of warnings) {
+                lines.push(`  ${warning.id}: ${stepText(warning.step)} — ${reasonText(warning.reason)}`);
+              }
+            }
+            const clean = failed.length === 0 && warnings.length === 0;
             setResult({
-              tone: failed.length === 0 ? 'ok' : 'warn',
-              text: t('summary').replace('{ok}', String(doneCount + queued.length)).replace('{fail}', String(failed.length))
+              tone: clean ? 'ok' : 'warn',
+              text: t('summary')
+                .replace('{ok}', String(doneCount + queued.length))
+                .replace('{fail}', String(failed.length))
                 + (typeof body.freedBytes === 'number' && body.freedBytes > 0
                   ? t('freed').replace('{size}', fmtBytes(body.freedBytes))
                   : ''),
@@ -300,6 +420,10 @@ window.__ModuleLoader__.load({
         [busy, refresh, t],
       );
 
+      const selectionNote = hiddenSelected > 0
+        ? t('selectedHidden').replace('{n}', String(hiddenSelected))
+        : '';
+
       const toolbar = h(
         'div',
         { className: 'sm-toolbar' },
@@ -310,7 +434,10 @@ window.__ModuleLoader__.load({
           value: query,
           onChange: (event) => setQuery(event.target.value),
         }),
-        h('span', { className: 'sm-status' }, selectedCount > 0 ? t('selected').replace('{n}', String(selectedCount)) : ''),
+        selectedCount > 0
+          ? h('span', { className: 'sm-status' },
+            t('selected').replace('{n}', String(selectedCount)) + selectionNote)
+          : null,
         h(
           'button',
           {
@@ -341,85 +468,152 @@ window.__ModuleLoader__.load({
       const confirmBar = confirming
         ? h(
             'div',
-            { className: 'sm-confirm', role: 'alert' },
+            {
+              className: 'sm-confirm',
+              role: 'alertdialog',
+              'aria-label': t('remove'),
+              onKeyDown: (event) => {
+                if (event.key !== 'Escape') return;
+                event.stopPropagation();
+                setConfirming(false);
+              },
+            },
             h('span', {}, t('confirmTitle')
               .replace('{n}', String(selectedCount))
-              .replace('{size}', fmtBytes(selectedBytes))),
+              .replace('{size}', fmtBytes(selectedBytes)) + selectionNote),
             h(
               'button',
               {
                 type: 'button',
-                className: 'sm-btn sm-btn-primary sm-btn-danger',
+                className: 'sm-btn sm-btn-danger-fill',
                 disabled: busy,
                 onClick: () => runAction('delete', [...selected]),
               },
               t('confirm'),
             ),
-            h('button', { type: 'button', className: 'sm-btn', onClick: () => setConfirming(false) }, t('cancel')),
+            h(
+              'button',
+              { type: 'button', className: 'sm-btn', ref: cancelRef, onClick: () => setConfirming(false) },
+              t('cancel'),
+            ),
           )
         : null;
 
-      const headerRow = h(
+      const sortCell = (key, label, alignRight = false) => h(
         'div',
-        { className: 'sm-row' },
-        h('input', {
-          className: 'sm-checkbox',
-          type: 'checkbox',
-          'aria-label': t('selectAll'),
-          checked: allVisibleSelected,
-          onChange: toggleAll,
-        }),
-        h('div', {}, t('colSession')),
-        h('div', {}, t('colWorkspace')),
-        h('div', {}, t('colCreated')),
-        h('div', {}, t('colSize')),
+        {
+          role: 'columnheader',
+          className: alignRight ? 'sm-cell-num' : undefined,
+          'aria-sort': sort.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none',
+        },
+        h(
+          'button',
+          {
+            type: 'button',
+            className: alignRight ? 'sm-sort sm-sort-end' : 'sm-sort',
+            title: t('sortHint'),
+            onClick: () => toggleSort(key),
+          },
+          label,
+          sort.key === key
+            ? h('span', { className: 'sm-sort-mark', 'aria-hidden': true }, sort.dir === 'asc' ? '▲' : '▼')
+            : null,
+        ),
       );
 
-      const rows = visible.map((item) =>
+      const headerRow = h(
+        'div',
+        { className: 'sm-row sm-row-head', role: 'row' },
         h(
           'div',
-          { key: item.id, className: 'sm-row' },
+          { role: 'columnheader' },
           h('input', {
             className: 'sm-checkbox',
             type: 'checkbox',
-            'aria-label': item.title ?? item.id,
-            checked: selected.has(item.id),
-            onChange: () => toggle(item.id),
+            ref: selectAllRef,
+            'aria-label': t('selectAll'),
+            checked: allVisibleSelected,
+            disabled: sorted.length === 0,
+            onChange: toggleAll,
           }),
+        ),
+        h('div', { role: 'columnheader' }, t('colSession')),
+        h('div', { role: 'columnheader' }, t('colWorkspace')),
+        sortCell('created', t('colCreated')),
+        sortCell('size', t('colSize'), true),
+      );
+
+      const rows = sorted.map((item) =>
+        h(
+          'div',
+          {
+            key: item.id,
+            className: 'sm-row sm-row-body',
+            role: 'row',
+            'data-selected': selected.has(item.id) ? '' : undefined,
+          },
           h(
             'div',
-            { className: 'sm-cell-main' },
-            h('div', { className: 'sm-session-title' }, item.title ?? item.id),
+            { role: 'cell' },
+            h('input', {
+              className: 'sm-checkbox',
+              type: 'checkbox',
+              'aria-label': item.title ?? item.id,
+              checked: selected.has(item.id),
+              onChange: () => toggle(item.id),
+            }),
+          ),
+          h(
+            'div',
+            { role: 'cell', className: 'sm-cell-main' },
+            h('div', { className: 'sm-session-title', title: item.title ?? item.id }, item.title ?? item.id),
             h(
               'div',
-              {},
-              h('span', { className: 'sm-session-id' }, item.id),
+              { className: 'sm-session-line' },
+              h('span', { className: 'sm-session-id', title: item.id }, item.id),
               h(
                 'span',
                 { className: 'sm-badges' },
-                item.archived ? badge(t, 'archived', t('badgeArchived')) : null,
-                item.live ? badge(t, 'running', t('badgeRunning')) : null,
-                item.pinned ? badge(t, 'pinned', t('badgePinned')) : null,
+                item.live ? badge('running', t('badgeRunning')) : null,
+                item.pinned ? badge('pinned', t('badgePinned')) : null,
               ),
             ),
           ),
-          h('div', { className: 'sm-cell-path', title: item.cwd ?? undefined }, item.cwd ?? '—'),
-          h('div', { className: 'sm-cell-date' }, fmtDate(item.createdAt)),
-          h('div', { className: 'sm-cell-date' }, fmtBytes(item.bytes)),
+          h('div', { role: 'cell', className: 'sm-cell-path', title: item.cwd ?? undefined }, item.cwd ?? '—'),
+          h(
+            'div',
+            { role: 'cell', className: 'sm-cell-date', title: fmtDate(item.createdAt, localeId?.()) },
+            fmtDate(item.createdAt, localeId?.()),
+          ),
+          h('div', { role: 'cell', className: 'sm-cell-date sm-cell-num' }, fmtBytes(item.bytes)),
         ),
       );
 
       // Inline geometry is the safety net: it survives any global CSS that
       // flattens class-based radii, so the container always reads rounded.
-      const tableStyle = { borderRadius: 'var(--dsw-radius-md, 12px)', overflow: 'hidden' };
+      const tableStyle = { borderRadius: 'var(--dsw-radius-md, 12px)' };
       // Nothing is painted before the first response (or the cached paint):
       // rendering the empty state here is exactly what flashed on entry.
       const ready = loaded || items.length > 0;
+      // One box, no scroll container: the columns shrink and truncate instead, so
+      // the panel never shows a horizontal scrollbar and never hides a column.
+      const table = (content) => h(
+        'div',
+        {
+          className: 'sm-table',
+          style: tableStyle,
+          role: 'table',
+          'aria-label': t('nav'),
+          'aria-rowcount': String(sorted.length),
+        },
+        headerRow,
+        ...content,
+      );
       const body = !ready
         ? null
-        : visible.length === 0
-          ? h('div', { className: 'sm-table', style: tableStyle }, headerRow, h('div', { className: 'sm-empty' }, t('empty')))
-          : h('div', { className: 'sm-table', style: tableStyle }, headerRow, ...rows);
+        : sorted.length === 0
+          ? table([h('div', { className: 'sm-empty' }, query.trim().length > 0 ? t('noMatch') : t('empty'))])
+          : table(rows);
 
       const statusLine = !ready && loading
         ? h('span', { className: 'sm-status' }, t('loading'))
@@ -443,10 +637,10 @@ window.__ModuleLoader__.load({
         ),
         loadError ? h('div', { className: 'sm-status sm-status-error' }, `${t('loadFailed')}${loadError}`) : null,
         toolbar,
-        visible.length > 0
+        sorted.length > 0
           ? h('div', { className: 'sm-status' }, t('totalLine')
-            .replace('{n}', String(visible.length))
-            .replace('{size}', fmtBytes(totalBytes)))
+            .replace('{n}', String(sorted.length))
+            .replace('{size}', fmtBytes(visibleBytes)))
           : null,
         pendingItems.length > 0
           ? h(
@@ -459,7 +653,11 @@ window.__ModuleLoader__.load({
         result
           ? h(
               'div',
-              { className: `sm-status ${result.tone === 'error' ? 'sm-status-error' : result.tone === 'ok' ? 'sm-status-ok' : ''}` },
+              {
+                className: `sm-status ${result.tone === 'error'
+                  ? 'sm-status-error'
+                  : result.tone === 'ok' ? 'sm-status-ok' : 'sm-status-warn'}`,
+              },
               h('div', {}, result.text),
               result.detail.length > 0 ? h('div', { className: 'sm-result-detail' }, result.detail) : null,
             )
@@ -469,79 +667,29 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * The settings shell picks nav glyphs from a closed list of section ids and
-     * falls back to its gear for every other section, so a third-party section
-     * cannot pass an icon through `settings.section`. Claim the nav row whose
-     * visible text equals this plugin's current label and swap the fallback
-     * gear for the plugin's own line-style chat-list mark (the same mask
-     * technique the market and other settings plugins use). Re-read on every
-     * sync so a locale switch keeps label and glyph consistent.
+     * The settings nav glyph for this section.
+     *
+     * `settings.section.icon` is the registrant's own seat: the shell matches it
+     * by section id, paints the row, and passes `{ size, active }`. Inheriting
+     * `currentColor` keeps the mark on the shell's own text color in both themes.
      */
-    const NAV_ICON_MARKER = 'data-dsh-session-manager-nav-icon';
-    const NAV_ROW_SELECTOR = '[role="dialog"] nav button';
-
-    function navIconSvg() {
-      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
-        + '<path d="M2.2 2.8h11.6a1.2 1.2 0 0 1 1.2 1.2v6.4a1.2 1.2 0 0 1-1.2 1.2H7.6L4.4 14.6v-3H2.2A1.2 1.2 0 0 1 1 10.4V4a1.2 1.2 0 0 1 1.2-1.2z" fill="none" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/>'
-        + '<path d="M4.4 6.1h7.2M4.4 8.5h4.4" stroke="#000" stroke-width="1.4" stroke-linecap="round"/>'
-        + '</svg>';
-    }
-
-    function navIconCss(maskUrl) {
-      return [
-        `[${NAV_ICON_MARKER}] > svg { display: none; }`,
-        `[${NAV_ICON_MARKER}]::before {`,
-        "  content: '';",
-        '  flex: none;',
-        '  width: 16px;',
-        '  height: 16px;',
-        '  background-color: currentColor;',
-        `  -webkit-mask-image: url("${maskUrl}");`,
-        `  mask-image: url("${maskUrl}");`,
-        '  -webkit-mask-repeat: no-repeat;',
-        '  mask-repeat: no-repeat;',
-        '  -webkit-mask-position: center;',
-        '  mask-position: center;',
-        '  -webkit-mask-size: 16px 16px;',
-        '}',
-      ].join('\n');
-    }
-
-    function installSettingsNavIcon(ctx, resolveLabel) {
-      if (typeof document === 'undefined') return;
-      ctx.effect(() => {
-        const tag = document.createElement('style');
-        tag.dataset.plugin = PLUGIN_ID;
-        tag.dataset.pluginCss = 'dsh-session-manager/nav-icon';
-        tag.textContent = navIconCss(`data:image/svg+xml,${encodeURIComponent(navIconSvg())}`);
-        document.head.appendChild(tag);
-        let disposed = false;
-        let scheduled = false;
-        const sync = () => {
-          scheduled = false;
-          if (disposed) return;
-          const wanted = String(resolveLabel() ?? '').trim();
-          for (const row of document.querySelectorAll(NAV_ROW_SELECTOR)) {
-            const own = wanted.length > 0 && String(row.textContent ?? '').trim() === wanted;
-            if (own) row.setAttribute(NAV_ICON_MARKER, '');
-            else row.removeAttribute(NAV_ICON_MARKER);
-          }
-        };
-        const schedule = () => {
-          if (scheduled || disposed) return;
-          scheduled = true;
-          queueMicrotask(sync);
-        };
-        sync();
-        const observer = new MutationObserver(schedule);
-        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-        return () => {
-          disposed = true;
-          observer.disconnect();
-          for (const row of document.querySelectorAll(`[${NAV_ICON_MARKER}]`)) row.removeAttribute(NAV_ICON_MARKER);
-          tag.remove();
-        };
-      }, 'dsh-session-manager: settings nav icon');
+    function NavIcon({ size = 16, active = false }) {
+      return h(
+        'svg',
+        {
+          width: size,
+          height: size,
+          viewBox: '0 0 16 16',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: active ? 1.5 : 1.25,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          'aria-hidden': true,
+        },
+        h('path', { d: 'M2.8 2h10.4a1.4 1.4 0 0 1 1.4 1.4v6.2a1.4 1.4 0 0 1-1.4 1.4H7.7L4.5 13.8V11H2.8a1.4 1.4 0 0 1-1.4-1.4V3.4A1.4 1.4 0 0 1 2.8 2z' }),
+        h('path', { d: 'M4.5 5.6h7M4.5 8h4.2' }),
+      );
     }
 
     return {
@@ -557,15 +705,31 @@ window.__ModuleLoader__.load({
           return () => style.remove();
         }, 'dsh-session-manager: styles');
         const t = ctx.locale.bind(NS);
-        installSettingsNavIcon(ctx, () => t('nav'));
-        ctx.slots.inject('settings.section', () => ctx.slots.register({
+        // Read at render time: the settings shell re-renders outlets on a locale
+        // revision bump, so a thunk follows a language switch without re-registering.
+        const localeId = () => {
+          try {
+            return ctx.locale.getLocale().active;
+          } catch {
+            return undefined;
+          }
+        };
+        ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
-          id: 'session-manager',
+          id: SECTION_ID,
           order: 50,
           label: () => t('nav'),
           locale: NS,
-          inject: () => ({ t }),
-        }, () => h(SessionManagerPage, { t })));
+          inject: () => ({ t, localeId }),
+        }, () => h(SessionManagerPage, { t, localeId }))), 'dsh-session-manager: settings section');
+        // Registered beside the page and disposed with it: a nav row without its
+        // own glyph is exactly the state this exists to avoid. The shell matches
+        // by section id and renders this instead of its default glyph.
+        ctx.effect(() => ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+          name: 'settings.section.icon',
+          id: SECTION_ID,
+          order: 50,
+        }, NavIcon)), 'dsh-session-manager: settings nav icon');
       },
     };
   },

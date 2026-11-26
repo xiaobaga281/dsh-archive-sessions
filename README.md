@@ -1,47 +1,85 @@
-# @local/dsh-session-manager
+# @xiaobaga281/dsh-session-manager
 
 **会话管理** —— 在设置里搜索已归档的会话记录，看它们占了多少磁盘，然后多选恢复或永久删除。
 
-A **Session Manager** page inside Settings that lists archived Harness sessions and lets you inspect, restore, and permanently delete them — with search and multi-select batch actions.
+A **Session Manager** page inside Settings that lists archived Harness sessions and lets you inspect, restore, and permanently delete them — with search, sorting, and multi-select batch actions.
 
 ## What it does
 
 - **Archived-only view** — unarchived sessions are never shown; the page is the place where archived records are managed.
 - **Search** — filters the list by title, workspace path, or session id (literal, case-insensitive).
-- **Multi-select** — select all / per-row checkboxes, then act on the selection.
+- **Sort** — click `Created` or `Size` in the header; the largest sessions are one click away, which is usually why this page gets opened.
+- **Multi-select** — select all (of the current list) / per-row checkboxes, then act on the selection. A selection survives a search change; the toolbar and the confirm sentence say how many selected records are not currently listed.
 - **Restore** — unarchives the selected sessions; they return to the conversation list in their workspace.
-- **Delete** — permanently removes the durable session log, its projection-cache checkpoint, and its workspace membership entry. Destructive actions ask for confirmation and show the reclaimed size afterwards.
-- **Size and totals** — each row shows the on-disk size of the session log; the page shows the total held by archived sessions.
+- **Delete** — permanently removes the durable session log, its projection-cache checkpoint, and its workspace membership entry. Destructive actions ask for confirmation (Cancel holds focus, Escape closes) and show the reclaimed size afterwards.
+- **Size and totals** — each row shows the on-disk size of the session log; the line above the table totals what is currently listed.
+
+## Safety model
+
+Reading these before trusting the delete button is worthwhile; each one is enforced in the host half, not in the page.
+
+- **The routes are authenticated or refused.** Every request goes through the host's `connection.requestRejection` (Host/Origin check plus browser authentication). A composition that mounts no `connection` service cannot authenticate the call, so the request is rejected — absence fails closed rather than opening a data-destroying endpoint.
+- **Only archived sessions can be deleted.** The endpoint re-reads the archived set and refuses (`not-archived`) for any id outside it. An unarchived conversation keeps its log even if a client asks by id.
+- **A session with work in flight is refused, not stopped.** The check reads the live `agent.status` **and** the recorded turn boundary, so a turn parked on an approval or a question is caught too. An idle resident session (opened, no turn running) stays deletable. Only resident sessions are asked: a log left behind by a crash is not "busy".
+- **A session whose log cannot be removed yet is queued.** On Windows a logged-in session keeps its write handle open, so the id is remembered in `~/.dsh/storages/session-manager/pending-deletions.json` and retried at the next start (and on teardown). The queue entry is what keeps a leftover record hidden until it is really gone.
+- **Best-effort steps report instead of failing silently.** Removing the pin, the workspace membership, or the projection checkpoint cannot fail the delete (the log is already gone), but each failure is returned as a `warnings` entry and shown on the page.
+- **Residue does not survive a restart.** The startup drain also removes workspace membership, projection checkpoints, and archive entries whose Session no longer exists anywhere — a deleted session leaves nothing behind, on disk or in the sidebar.
 
 ## Behavior and limits worth knowing
 
 - **Deletion is real and immediate**: the session's log directory under `~/.dsh/sessions/<workspace>/<session-id>/`, its `session_projcache` checkpoint, and its Workspace `sessionIds` entry are removed in one request.
-- **A session that is currently running a turn cannot be deleted** — stop it first. (An idle session that merely stays resident in memory is deletable.)
 - **Resident sessions leave a memory-only shell**: the harness keeps opened sessions in process memory and offers no public unload API. After deletion the record no longer resolves to any data, and the plugin keeps its archive entry (which is what hides it) until the next start; the startup drain then drops that final entry. Restart the app once for the leftover entry to disappear from the sidebar's archived group.
 - **Content search is not available**: the shipped full-text backend is not mounted for the main query service (`openAt: never`), so search covers metadata only. A literal-content search could be added on top of `sessionQuery.filterEvents`, at the cost of reading every archived log.
-- **Running-time queueing**: if a log cannot be removed at request time (rare — e.g. another handle holds it), the id is queued in `~/.dsh/storages/session-manager/pending-deletions.json` and retried on the next start.
+- **The page cannot archive.** Archiving belongs to the conversation list; this page only manages what is already archived, so it lists nothing else.
+
+## Configuration
+
+Both roots are resolved at request time, in this order:
+
+1. the row's own `config` (`sessionsRoot`, `storageRoot`),
+2. the `configEditor` view of the `@deepseek-ai/dsh-session-persistence-jsonl` / `@deepseek-ai/dsh-storage-json` rows (`root`),
+3. `$DSH_HOME` — `~/.dsh/sessions` and `~/.dsh/storages`.
+
+```yaml
+- id: session-manager
+  name: '@xiaobaga281/dsh-session-manager'
+  config:
+    sessionsRoot: 'D:\dsh-data\sessions'
+    storageRoot: 'D:\dsh-data\storages'
+```
 
 ## Files
 
 | File | Role |
 |---|---|
-| `index.js` | Host half: registers `/session-manager/{list,restore,delete}` on the host `webServer`; reads the corpus through `ctx.sessionQuery`, edits the live `workspace` domain for membership, removes storage directories. |
-| `client.js` | Web half: registers the `settings.section` page, its styles, and the nav glyph replacement. |
+| `index.js` | Host half: registers `/session-manager/{list,restore,delete}` on the host `webServer`; reads the corpus through `ctx.sessionQuery`, the archived set through the live `workspace` domain, edits workspace membership, removes storage directories. |
+| `client.js` | Web half: registers the `settings.section` page, its `settings.section.icon` nav glyph, and its styles. |
+| `test/host.test.mjs` | Node test suite for the pure host logic (id validation, directory indexing, tombstone queue, per-id result handling). |
 | `cordis.patch.yml` | Inserts the `session-manager` Loader row. |
 | `locale/en.json`, `locale/zh.json` | Display metadata shown by Plugin Manager and Settings. |
 | `icon.svg` | Original line-style mark. |
 
 ## Install
 
-Install the package directory through Plugin Manager (`install_bundle`), or add it to a profile's bundle list. Host-side code changes require an app restart; client code reloads with the page when the host re-serves the bundle.
-
-## Package
+From npm:
 
 ```bash
-npm pack      # → dsh-session-manager-1.1.0.tgz（package/ 为根）
+npm i @xiaobaga281/dsh-session-manager
 ```
 
-The tarball contains exactly the `files` list plus `README.md` and `LICENSE`.
+Then add it to a profile's `dsh.profile.bundles` list (its `cordis.patch.yml` inserts the Loader row). Installing the package directory through Plugin Manager (`install_bundle`) works too.
+
+Host-side code changes require an app restart; client code reloads with the page when the host re-serves the bundle.
+
+## Develop
+
+```bash
+npm test      # node --test "test/**/*.test.mjs"  (no dependencies)
+npm run check # node --check on both halves
+npm pack      # → xiaobaga281-dsh-session-manager-1.2.0.tgz（package/ 为根）
+```
+
+The tarball contains exactly the `files` list plus `LICENSE`.
 
 ## License
 
