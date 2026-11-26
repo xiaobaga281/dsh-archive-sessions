@@ -108,16 +108,17 @@ test('dropArchiveEntry clears an id once nothing holds the Session', async () =>
   assert.deepEqual(unarchived, ['session-a']);
 });
 
-test('dropArchiveEntry leaves a resident Session archived', async () => {
+test('dropArchiveEntry clears the entry even for a stale resident Session', async () => {
   const unarchived = [];
   const ctx = {
-    // A resident Session is only hidden by its archive entry: keep it.
+    // A leftover Session object must not keep a data-less archived row alive:
+    // the archived group lists it and "unarchive" would restore it from memory.
     get: (name) => (name === 'sessions' ? { get: (id) => ({ id }) } : undefined),
     workspaceRegistry: { unarchiveSession: async (id) => { unarchived.push(id); } },
   };
 
-  assert.equal(await dropArchiveEntry(ctx, 'session-a'), false);
-  assert.deepEqual(unarchived, []);
+  assert.equal(await dropArchiveEntry(ctx, 'session-a'), true);
+  assert.deepEqual(unarchived, ['session-a']);
 });
 
 test('handleEach tolerates a body that is not a list', async () => {

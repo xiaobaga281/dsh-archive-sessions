@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.3
+
+### Fixed
+
+- **A deleted session can no longer be unarchived back into existence.** 1.2.1
+  still skipped dropping the archive entry while the Session was resident in the
+  process, on the theory that the entry was the only thing hiding it. The
+  archived group reads that same entry, so the "hidden" Session stayed listed as
+  an archived row, and "unarchive" pulled it back out of memory — the delete
+  only looked real after a restart. The entry is now dropped unconditionally
+  once the log is gone; the Workspace membership is removed first, so nothing
+  renders the row afterwards. The per-list sweep applies the same rule, so
+  leftovers from earlier deletes disappear without a restart.
+
 ## 1.2.2
 
 ### Changed

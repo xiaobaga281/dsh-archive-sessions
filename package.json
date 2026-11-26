@@ -1,6 +1,6 @@
 {
   "name": "dsh-archive-sessions",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "displayName": "会话管理",
   "description": "会话管理：搜索已归档的会话记录、查看它们占用了多少磁盘，然后多选恢复或永久删除 / Session Manager for DeepSeek Harness: search archived sessions, see their on-disk size, then restore or permanently delete them with multi-select.",
   "type": "module",

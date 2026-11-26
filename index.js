@@ -406,19 +406,19 @@ async function dropWorkspaceMembership(ctx, id) {
  * The archive set is a listing source in its own right: an id in it shows up
  * under "show archived" and answers "unarchive", even with no log behind it.
  * Once the log is gone and the Workspace membership is dropped, that entry is
- * the last thing keeping a data-less row alive, so a delete must remove it.
+ * the last thing keeping a data-less row alive, so a delete removes it — always.
  *
- * A Session still resident in this process is the exception: its archive entry
- * is what hides it from the conversation list, and the harness offers no API to
- * unload one. Clearing it there would put a ghost with no content back into the
- * list, so the startup drain finishes that case once the Session is gone.
+ * An earlier build skipped this while the Session was still resident in the
+ * process, reasoning that the entry was the only thing hiding the Session. That
+ * was wrong: the archived group reads the same entry, so the "hidden" Session
+ * stayed listed as an archived row and could be restored from memory, which is
+ * exactly the report that the delete "did not stick until a restart". With the
+ * membership already removed there is nothing left to render the row from, so
+ * the entry goes unconditionally.
  *
- * @returns {Promise<boolean>} whether the entry was removed now.
+ * @returns {Promise<boolean>} whether the entry is gone (always true).
  */
 export async function dropArchiveEntry(ctx, id) {
-  const resident = ctx.get?.('sessions')?.get?.(id) !== undefined
-    || ctx.get?.('agents')?.get?.(id) !== undefined;
-  if (resident) return false;
   await ctx.workspaceRegistry.unarchiveSession(id);
   return true;
 }
@@ -503,8 +503,8 @@ async function drainTombstones(ctx, config) {
         await fs.rm(directory, { recursive: true, force: true });
       }
       // Only after the log is really gone: drop the bookkeeping that hid it.
-      // The archive entry goes last, and only when nothing holds the Session —
-      // while it is resident, that entry is what keeps it out of the list.
+      // The entry always goes: keeping it for a resident Session is what left
+      // deleted rows listed under "show archived" and restorable by unarchiving.
       await bestEffort(id, 'archive-entry', warnings, () => dropArchiveEntry(ctx, id));
       try { await ctx.workspaceRegistry.unpinSession?.(id); } catch {}
       await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
@@ -513,11 +513,8 @@ async function drainTombstones(ctx, config) {
       warnings.push({ id, step: 'log', reason: 'locked' });
     }
     if (warnings.length === 0) continue;
-    // Keep it archived so the record never resurfaces in the conversation list
-    // while it waits for a later drain.
-    if (warnings.some((warning) => warning.step === 'log')) {
-      try { await ctx.workspaceRegistry.archiveSession(id, { stopActivity: true }); } catch {}
-    }
+    // Leave it queued for the next drain. Re-archiving here would put the entry
+    // back and make the still-deleted row listed and unarchivable again.
     remaining.push(id);
   }
   await writeTombstones(file, remaining);
@@ -548,12 +545,24 @@ async function reconcileArchived(ctx, config) {
   } catch {
     return;
   }
+  // The corpus listing alone cannot settle this: a Session held in the live store
+  // stays listed after its log is deleted, so the corpus keeps reporting it. The
+  // directory on disk is the durable truth, and the deletion queue names ids that
+  // were already deleted by this plugin.
+  const index = await sessionDirectoryIndex(persistenceSessionsRoot(ctx, config), archived);
+  const tombstoned = new Set(await readTombstones(tombstonePath(ctx, config)));
   const projectionDir = path.join(workspaceStorageRoot(ctx, config), 'session_projcache', 'sessions');
   const warnings = [];
   for (const id of archived) {
-    if (corpus.has(id)) continue;
-    if (ctx.get?.('sessions')?.get?.(id) !== undefined) continue;
-    if (ctx.get?.('agents')?.get?.(id) !== undefined) continue;
+    const queued = tombstoned.has(id);
+    if (!queued) {
+      const live = ctx.get?.('sessions')?.get?.(id) !== undefined
+        || ctx.get?.('agents')?.get?.(id) !== undefined;
+      // A just-created Session has no directory until its first append; only a
+      // log that is gone, or a record the corpus dropped, is residue.
+      if (live) continue;
+      if (corpus.has(id) && index.has(id)) continue;
+    }
     try { await ctx.workspaceRegistry.unarchiveSession(id); } catch {}
     try { await ctx.workspaceRegistry.unpinSession?.(id); } catch {}
     await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
