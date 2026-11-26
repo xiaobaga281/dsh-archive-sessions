@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.2
+
+### Changed
+
+- **The GitHub repository now carries the package name.** `xiaobaga281/dsh-session-manager`
+  was renamed to `xiaobaga281/dsh-archive-sessions` so the repository, the npm
+  package and the plugin's own id all read the same; GitHub redirects the old
+  URLs. `repository`, `homepage` and `bugs` in the manifest point at the new name.
+
 ## 1.2.1
 
 ### Fixed
