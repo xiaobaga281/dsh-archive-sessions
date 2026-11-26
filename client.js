@@ -42,6 +42,7 @@ window.__ModuleLoader__.load({
         stepUnpin: '取消固定',
         stepMembership: '移出工作区列表',
         stepProjection: '清理投影缓存',
+        stepArchive: '清除归档记录',
         stepLog: '删除日志文件',
         reasonLive: '会话正在运行，请先停止后再删除',
         reasonNotArchived: '该会话未归档，本页不处理',
@@ -84,6 +85,7 @@ window.__ModuleLoader__.load({
         stepUnpin: 'unpin',
         stepMembership: 'workspace membership',
         stepProjection: 'projection cache',
+        stepArchive: 'archive entry',
         stepLog: 'log file',
         reasonLive: 'session is running — stop it first',
         reasonNotArchived: 'session is not archived — this page does not manage it',
@@ -371,6 +373,7 @@ window.__ModuleLoader__.load({
         if (step === 'unpin') return t('stepUnpin');
         if (step === 'membership') return t('stepMembership');
         if (step === 'projection-cache') return t('stepProjection');
+        if (step === 'archive-entry') return t('stepArchive');
         if (step === 'log') return t('stepLog');
         return step;
       };

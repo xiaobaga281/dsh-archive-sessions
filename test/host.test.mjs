@@ -6,6 +6,7 @@ import { after, test } from 'node:test';
 
 import {
   SAFE_ID,
+  dropArchiveEntry,
   handleEach,
   readTombstones,
   sessionDirectoryIndex,
@@ -93,6 +94,30 @@ test('handleEach isolates invalid ids and per-id failures', async () => {
   assert.deepEqual(results[1], { id: '../evil', ok: false, reason: 'invalid-session-id' });
   assert.deepEqual(results[2], { id: '', ok: false, reason: 'invalid-session-id' });
   assert.deepEqual(results[3], { id: 'session-b', ok: false, reason: 'storage-busy' });
+});
+
+test('dropArchiveEntry clears an id once nothing holds the Session', async () => {
+  const unarchived = [];
+  const ctx = {
+    // No resident Session and no live Agent: the entry is residue, not a shield.
+    get: (name) => (name === 'sessions' || name === 'agents' ? { get: () => undefined } : undefined),
+    workspaceRegistry: { unarchiveSession: async (id) => { unarchived.push(id); } },
+  };
+
+  assert.equal(await dropArchiveEntry(ctx, 'session-a'), true);
+  assert.deepEqual(unarchived, ['session-a']);
+});
+
+test('dropArchiveEntry leaves a resident Session archived', async () => {
+  const unarchived = [];
+  const ctx = {
+    // A resident Session is only hidden by its archive entry: keep it.
+    get: (name) => (name === 'sessions' ? { get: (id) => ({ id }) } : undefined),
+    workspaceRegistry: { unarchiveSession: async (id) => { unarchived.push(id); } },
+  };
+
+  assert.equal(await dropArchiveEntry(ctx, 'session-a'), false);
+  assert.deepEqual(unarchived, []);
 });
 
 test('handleEach tolerates a body that is not a list', async () => {

@@ -27,7 +27,7 @@ Reading these before trusting the delete button is worthwhile; each one is enfor
 
 ## Behavior and limits worth knowing
 
-- **Deletion is real and immediate**: the session's log directory under `~/.dsh/sessions/<workspace>/<session-id>/`, its `session_projcache` checkpoint, and its Workspace `sessionIds` entry are removed in one request.
+- **Deletion is real and immediate**: the session's log directory under `~/.dsh/sessions/<workspace>/<session-id>/`, its `session_projcache` checkpoint, its Workspace `sessionIds` entry, and its archive entry are removed in one request — so the row leaves the archived group instead of lingering there until a restart.
 - **Resident sessions leave a memory-only shell**: the harness keeps opened sessions in process memory and offers no public unload API. After deletion the record no longer resolves to any data, and the plugin keeps its archive entry (which is what hides it) until the next start; the startup drain then drops that final entry. Restart the app once for the leftover entry to disappear from the sidebar's archived group.
 - **Content search is not available**: the shipped full-text backend is not mounted for the main query service (`openAt: never`), so search covers metadata only. A literal-content search could be added on top of `sessionQuery.filterEvents`, at the cost of reading every archived log.
 - **The page cannot archive.** Archiving belongs to the conversation list; this page only manages what is already archived, so it lists nothing else.

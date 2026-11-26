@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.2.1
+
+### Fixed
+
+- **A deleted session no longer stays in the archived group.** The archive set is
+  a listing source of its own: the sidebar's "show archived" list and its
+  "unarchive" action both read it directly. The delete path dropped the log, the
+  workspace membership and the projection checkpoint but kept the entry on
+  purpose (it was what hid a resident Session), so a deleted record kept showing
+  up under "show archived" and could still be unarchived. The entry is now
+  removed with the log — after membership, so the ghost cannot fall back into the
+  conversation list — and only kept when the Session is still resident in the
+  running process, where the entry is the only thing hiding it.
+- **Residue is swept on listing, not only at startup.** `list` reconciles archive
+  entries whose Session no longer exists before answering, so leftovers from an
+  interrupted queue, an older build, or a log removed elsewhere disappear the
+  next time the page is opened instead of waiting for an app restart.
+- **A repeated delete of an already-removed log clears the bookkeeping** instead
+  of reporting success while leaving an unclickable-but-listed entry behind.
+
 ## 1.2.0
 
 A review pass over safety, structure, and the page itself. Every item is enforced

@@ -113,6 +113,12 @@ function requestRejection(ctx, request) {
 }
 
 async function handleList(ctx, config) {
+  // Sweep archive entries whose Session is gone before listing. A delete removes
+  // its own entry (dropArchiveEntry), but residue from an interrupted queue, a
+  // log removed by something else, or an older build is otherwise invisible here
+  // and stays clickable in the sidebar's archived group. The corpus is the
+  // authority, so a failed listing leaves the set alone.
+  try { await reconcileArchived(ctx, config); } catch {}
   const records = await ctx.sessionQuery.listSessions();
   const { archived, pinned } = await readArchivedState(ctx, config);
   const pending = new Set(await readTombstones(tombstonePath(ctx, config)));
@@ -295,10 +301,10 @@ async function handleDelete(ctx, config, ids) {
     if (directory === undefined) {
       // Nothing durable is left: either an earlier delete already removed the log
       // while this Session stayed resident, or the record never materialized.
-      // The operation succeeds, but the archive entry STAYS: it is the only thing
-      // that keeps a resident Session out of the conversation list. Clearing it
-      // resurfaced the ghost until the user re-archived it by hand.
+      // The operation succeeds; the leftover bookkeeping is dropped here too, or
+      // the row would sit in the archived group forever with nothing behind it.
       if (pinned.has(id)) await bestEffort(id, 'unpin', warnings, () => ctx.workspaceRegistry.unpinSession?.(id));
+      await bestEffort(id, 'archive-entry', warnings, () => dropArchiveEntry(ctx, id));
       return;
     }
     let bytes;
@@ -315,17 +321,17 @@ async function handleDelete(ctx, config, ids) {
       throw fail('delete-queued');
     }
     freedBytes += bytes;
-    // The log is gone. Keep the archive entry while the Session may still be
-    // resident in `ctx.sessions` (the harness has no API to unload one): the
-    // archive set is the only thing hiding it from the conversation list.
-    // The startup drain clears the bookkeeping once the process holding the
-    // Session is gone, so the sets do not grow unbounded.
     if (pinned.has(id)) await bestEffort(id, 'unpin', warnings, () => ctx.workspaceRegistry.unpinSession?.(id));
     await addTombstone(tombstones, id);
     // Drop the Workspace membership too. The sidebar groups by workspace record,
     // so a leftover `sessionIds` entry keeps listing a Session whose log no
     // longer exists — which read as "the delete restored my conversation".
     await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
+    // Then the archive entry itself. It is a listing source of its own (the
+    // archived group and "unarchive" both read it), so a leftover entry keeps a
+    // data-less row alive after the log is gone. Membership is dropped first, so
+    // the ghost cannot fall back into the conversation list on the way out.
+    await bestEffort(id, 'archive-entry', warnings, () => dropArchiveEntry(ctx, id));
     // Projection checkpoints are derived data: a failure must not fail the delete.
     await bestEffort(id, 'projection-cache', warnings, () => fs.rm(path.join(projectionDir, `${id}.json`), { force: true }));
   });
@@ -392,6 +398,29 @@ async function dropWorkspaceMembership(ctx, id) {
     touched += 1;
   }
   return touched;
+}
+
+/**
+ * Drop the archive entry that keeps a deleted Session in the archived group.
+ *
+ * The archive set is a listing source in its own right: an id in it shows up
+ * under "show archived" and answers "unarchive", even with no log behind it.
+ * Once the log is gone and the Workspace membership is dropped, that entry is
+ * the last thing keeping a data-less row alive, so a delete must remove it.
+ *
+ * A Session still resident in this process is the exception: its archive entry
+ * is what hides it from the conversation list, and the harness offers no API to
+ * unload one. Clearing it there would put a ghost with no content back into the
+ * list, so the startup drain finishes that case once the Session is gone.
+ *
+ * @returns {Promise<boolean>} whether the entry was removed now.
+ */
+export async function dropArchiveEntry(ctx, id) {
+  const resident = ctx.get?.('sessions')?.get?.(id) !== undefined
+    || ctx.get?.('agents')?.get?.(id) !== undefined;
+  if (resident) return false;
+  await ctx.workspaceRegistry.unarchiveSession(id);
+  return true;
 }
 
 /** Run one cleanup step whose failure must be reported but not fail the delete. */
@@ -474,14 +503,10 @@ async function drainTombstones(ctx, config) {
         await fs.rm(directory, { recursive: true, force: true });
       }
       // Only after the log is really gone: drop the bookkeeping that hid it.
-      // Clearing the archive entry would resurface a still-resident Session in
-      // the conversation list, so it is removed only when nothing holds it.
-      const resident = ctx.get?.('agents')?.get?.(id) !== undefined
-        || ctx.get?.('sessions')?.get?.(id) !== undefined;
-      if (!resident) {
-        try { await ctx.workspaceRegistry.unarchiveSession(id); } catch {}
-        try { await ctx.workspaceRegistry.unpinSession?.(id); } catch {}
-      }
+      // The archive entry goes last, and only when nothing holds the Session —
+      // while it is resident, that entry is what keeps it out of the list.
+      await bestEffort(id, 'archive-entry', warnings, () => dropArchiveEntry(ctx, id));
+      try { await ctx.workspaceRegistry.unpinSession?.(id); } catch {}
       await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
       await bestEffort(id, 'projection-cache', warnings, () => fs.rm(path.join(projectionDir, `${id}.json`), { force: true }));
     } catch {
@@ -502,11 +527,14 @@ async function drainTombstones(ctx, config) {
  * Drop archive entries that no longer have a Session behind them.
  *
  * A Session deleted while it was resident keeps its archive entry — that entry
- * is what hid it — and a log removed by anything else leaves the same residue.
- * Such an id is invisible on this page (it lists records, not bare ids) and can
- * never be restored, deleted, or even seen again, so the archived set slowly
- * fills with ids that name nothing. The corpus listing is the authority: an id
- * absent from it, and not resident in this process, has nothing left to hide.
+ * is what hid it — and a log removed by anything else (an uninstall, a crash
+ * mid-queue) leaves the same residue. The archived group lists that id and
+ * answers "unarchive" for it, which is how a deleted record could still appear
+ * in the sidebar under "show archived". The corpus listing is the authority: an
+ * id absent from it, and not resident in this process, has nothing left to hide.
+ *
+ * The sweep runs at activation and before every listing, so residue does not
+ * need a restart to disappear.
  */
 async function reconcileArchived(ctx, config) {
   const { archived } = await readArchivedState(ctx, config);
