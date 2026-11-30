@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.4
+
+### Fixed
+
+- **A deleted conversation no longer comes back into the list.** 1.2.3 dropped the
+  archive entry unconditionally, which is wrong for a Session this process still
+  holds in memory: the harness lists it from memory, so removing the entry put
+  the ghost back in the conversation list until a restart. A resident Session is
+  now queued instead of half-deleted — its log and archive entry stay intact, the
+  page shows it as queued, and the next start performs the actual removal. Cold
+  sessions are still deleted immediately.
+- **The queue message says what will happen.** "Deleted" is now "queued until the
+  next app start", in both locales.
+
 ## 1.2.3
 
 ### Fixed

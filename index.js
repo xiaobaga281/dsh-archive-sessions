@@ -297,6 +297,17 @@ async function handleDelete(ctx, config, ids) {
     // deleting one would erase a conversation the user still has in the list.
     if (!archived.has(id)) throw fail('not-archived');
     if (sessionIsBusy(ctx, id)) throw fail('session-running');
+    // A Session this process still holds in memory cannot be removed here. The
+    // log file itself is deletable, but the harness keeps the live Session and
+    // its list entry, offers no public unload API, and would render the ghost
+    // back into the conversation list the moment the archive entry is gone —
+    // that is exactly "the deleted conversation came back until a restart".
+    // Queue the work for the next start and leave the archive entry in place, so
+    // the row stays in the archived group instead of resurfacing in the list.
+    if (sessionAttached(ctx, id)) {
+      await addTombstone(tombstones, id);
+      throw fail('delete-queued');
+    }
     const directory = await findSessionDirectory(sessionsRoot, id);
     if (directory === undefined) {
       // Nothing durable is left: either an earlier delete already removed the log
@@ -398,6 +409,21 @@ async function dropWorkspaceMembership(ctx, id) {
     touched += 1;
   }
   return touched;
+}
+
+/**
+ * Whether this process still holds the Session in its live store.
+ *
+ * Such a Session cannot be deleted for real: the log is removable, but the
+ * harness keeps the live object (and its list row) and has no public unload API,
+ * so the only honest outcome is to queue the work for the next start.
+ */
+export function sessionAttached(ctx, id) {
+  try {
+    return ctx.get?.('sessions')?.get?.(id) !== undefined;
+  } catch {
+    return false;
+  }
 }
 
 /**

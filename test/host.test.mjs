@@ -9,6 +9,7 @@ import {
   dropArchiveEntry,
   handleEach,
   readTombstones,
+  sessionAttached,
   sessionDirectoryIndex,
   writeTombstones,
 } from '../index.js';
@@ -94,6 +95,17 @@ test('handleEach isolates invalid ids and per-id failures', async () => {
   assert.deepEqual(results[1], { id: '../evil', ok: false, reason: 'invalid-session-id' });
   assert.deepEqual(results[2], { id: '', ok: false, reason: 'invalid-session-id' });
   assert.deepEqual(results[3], { id: 'session-b', ok: false, reason: 'storage-busy' });
+});
+
+test('sessionAttached tells a live Session from a cold one', () => {
+  const live = { get: (name) => (name === 'sessions' ? { get: (id) => (id === 'session-a' ? {} : undefined) } : undefined) };
+  const cold = { get: (name) => (name === 'sessions' ? { get: () => undefined } : undefined) };
+  const broken = { get: () => { throw new Error('no sessions service'); } };
+
+  assert.equal(sessionAttached(live, 'session-a'), true);
+  assert.equal(sessionAttached(live, 'session-b'), false);
+  assert.equal(sessionAttached(cold, 'session-a'), false);
+  assert.equal(sessionAttached(broken, 'session-a'), false);
 });
 
 test('dropArchiveEntry clears an id once nothing holds the Session', async () => {
