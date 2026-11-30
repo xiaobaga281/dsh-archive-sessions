@@ -297,14 +297,30 @@ async function handleDelete(ctx, config, ids) {
     // deleting one would erase a conversation the user still has in the list.
     if (!archived.has(id)) throw fail('not-archived');
     if (sessionIsBusy(ctx, id)) throw fail('session-running');
-    // A Session this process still holds in memory cannot be removed here. The
-    // log file itself is deletable, but the harness keeps the live Session and
-    // its list entry, offers no public unload API, and would render the ghost
-    // back into the conversation list the moment the archive entry is gone —
-    // that is exactly "the deleted conversation came back until a restart".
-    // Queue the work for the next start and leave the archive entry in place, so
-    // the row stays in the archived group instead of resurfacing in the list.
+    // A Session this process still holds in memory cannot be fully removed here:
+    // the harness keeps the live object and renders its list row from memory, and
+    // it exposes no public unload API (only the AgentHandle's owner can dispose
+    // it). Deleting the log alone is still worth doing — the bytes go now — but
+    // the archive entry has to stay, or the empty ghost falls back into the
+    // conversation list, which is the "deleted conversation came back" report.
+    // The final bookkeeping (entry, membership) is queued for the next start,
+    // where no Session holds the id.
     if (sessionAttached(ctx, id)) {
+      const directory = await findSessionDirectory(sessionsRoot, id);
+      if (directory !== undefined) {
+        try {
+          freedBytes += await directoryBytes(directory);
+          await removeDirectory(directory);
+        } catch (error) {
+          if (error?.code !== 'storage-busy') throw error;
+          // Still held: leave everything intact (entry included) and retry at start.
+          await addTombstone(tombstones, id);
+          throw fail('delete-queued');
+        }
+      }
+      if (pinned.has(id)) await bestEffort(id, 'unpin', warnings, () => ctx.workspaceRegistry.unpinSession?.(id));
+      await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
+      await bestEffort(id, 'projection-cache', warnings, () => fs.rm(path.join(projectionDir, `${id}.json`), { force: true }));
       await addTombstone(tombstones, id);
       throw fail('delete-queued');
     }

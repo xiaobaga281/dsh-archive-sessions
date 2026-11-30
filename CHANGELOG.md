@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.5
+
+### Changed
+
+- **Deleting a Session the process still holds frees its disk immediately.** 1.2.4
+  queued such a Session whole, leaving the log on disk until a restart. The log,
+  the projection checkpoint and the workspace membership are now removed at once;
+  only the archive entry stays, because the harness keeps the live Session and
+  would render the empty ghost back into the conversation list without it. The
+  queued id drops that last entry at the next start.
+- Messages say what actually happened: deleted and disk freed now, sidebar row
+  cleared on the next start.
+
 ## 1.2.4
 
 ### Fixed
