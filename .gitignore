@@ -12,3 +12,6 @@ dist/
 # Editor / OS noise
 .DS_Store
 Thumbs.db
+
+# Locally built publish artifacts
+release/

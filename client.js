@@ -10,9 +10,9 @@ window.__ModuleLoader__.load({
     const dicts = {
       zh: {
         nav: '会话管理',
-        desc: '搜索、多选已归档的会话记录，并恢复或永久删除。未归档的会话不显示。',
+        desc: '搜索已归档的会话，恢复或永久删除。',
         refresh: '刷新',
-        searchPlaceholder: '在已归档会话中搜索标题、工作目录或会话 ID…',
+        searchPlaceholder: '搜索已归档会话…',
         colSession: '会话',
         colWorkspace: '工作目录',
         colCreated: '创建时间',
@@ -46,16 +46,13 @@ window.__ModuleLoader__.load({
         stepLog: '删除日志文件',
         reasonLive: '会话正在运行，请先停止后再删除',
         reasonNotArchived: '该会话未归档，本页不处理',
-        reasonNoStorage: '记录不存在（可能已被删除）',
         reasonInvalid: '无效的会话 ID',
-        reasonLocked: '文件仍被占用，将在下次启动应用时重试',
-        reasonBusy: '删除失败，请重试',
       },
       en: {
         nav: 'Session Manager',
-        desc: 'Search and multi-select archived session records, then restore or permanently delete them. Unarchived sessions are not shown.',
+        desc: 'Search archived sessions, then restore or permanently delete them.',
         refresh: 'Refresh',
-        searchPlaceholder: 'Search archived sessions by title, workspace, or session id…',
+        searchPlaceholder: 'Search archived sessions…',
         colSession: 'Session',
         colWorkspace: 'Workspace',
         colCreated: 'Created',
@@ -89,58 +86,66 @@ window.__ModuleLoader__.load({
         stepLog: 'log file',
         reasonLive: 'session is running — stop it first',
         reasonNotArchived: 'session is not archived — this page does not manage it',
-        reasonNoStorage: 'record does not exist (possibly already deleted)',
         reasonInvalid: 'invalid session id',
-        reasonLocked: 'file still locked — retried the next time the app starts',
-        reasonBusy: 'delete failed — please retry',
       },
     };
 
     const css = `
 .sm-page { display: flex; flex-direction: column; gap: 14px; padding: 4px 2px 24px; color: var(--dsw-alias-label-primary); }
-.sm-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.sm-title { font-size: 15px; font-weight: 600; }
-.sm-desc { font-size: 12px; color: var(--dsw-alias-label-secondary); margin-top: 4px; }
+.sm-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.sm-title { font-size: 20px; line-height: 1.25; font-weight: 600; letter-spacing: 0; }
+.sm-desc { margin-top: 6px; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 1.5; }
 .sm-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.sm-search { flex: 1 1 220px; min-width: 180px; height: 30px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-size: 13px; }
-.sm-search:focus { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -1px; }
-.sm-btn { height: 30px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-size: 12px; cursor: pointer; }
-.sm-btn:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); }
-.sm-btn:disabled { opacity: 0.45; cursor: default; }
-.sm-btn-danger { border-color: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-state-error-primary); }
+.sm-search { flex: 1 1 260px; min-width: 180px; height: 32px; padding: 0 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 6px; outline: none; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-size: 13px; }
+.sm-search::placeholder { color: var(--dsw-alias-label-tertiary); }
+.sm-search:focus { border-color: var(--dsw-alias-border-l3); }
+.sm-btn { height: 32px; padding: 0 13px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; background: var(--dsw-alias-bg-layer-3); color: var(--dsw-alias-label-primary); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.sm-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--dsw-alias-bg-layer-3), var(--dsw-alias-label-primary) 8%); }
+.sm-btn:disabled { opacity: .42; cursor: default; }
+.sm-btn:focus-visible, .sm-sort:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.sm-btn-danger { border-color: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-state-error-primary); background: var(--dsw-alias-bg-layer-2); }
+.sm-btn-danger:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-3); }
 .sm-btn-danger-fill { border-color: var(--dsw-alias-state-error-primary); background: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-label-primary-inverted, #fff); font-weight: 600; }
 .sm-btn-danger-fill:hover:not(:disabled) { background: var(--dsw-alias-state-error-secondary); border-color: var(--dsw-alias-state-error-secondary); }
-.sm-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
-.sm-status { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.sm-status { min-height: 18px; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }
 .sm-status-error { color: var(--dsw-alias-state-error-primary); }
 .sm-status-warn { color: var(--dsw-alias-state-warn-primary); }
 .sm-status-ok { color: var(--dsw-alias-state-success-primary); }
-.sm-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--dsw-radius-md, 12px); border: 1px solid var(--dsw-alias-state-error-primary); background: var(--dsw-alias-bg-layer-1); font-size: 13px; }
-.sm-table { border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-md, 12px) !important; background: var(--dsw-alias-bg-layer-1); overflow: hidden; }
-.sm-row { display: grid; grid-template-columns: 30px minmax(0, 2fr) minmax(0, 1.6fr) minmax(104px, max-content) minmax(72px, max-content); align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--dsw-alias-border-l1); font-size: 13px; }
-.sm-row-head { border-top: 0; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 12px; border-radius: var(--dsw-radius-md, 12px) var(--dsw-radius-md, 12px) 0 0; }
+.sm-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--dsw-radius-md, 12px); border: 1px solid var(--dsw-alias-state-error-primary); background: var(--dsw-alias-bg-layer-3); color: var(--dsw-alias-label-primary); font-size: 13px; }
+.sm-confirm > span { flex: 1 1 280px; line-height: 1.5; }
+.sm-table { border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-md, 12px) !important; background: var(--dsw-alias-bg-layer-2); overflow: hidden; }
+.sm-row { display: grid; grid-template-columns: 30px minmax(0, 2fr) minmax(0, 1.55fr) minmax(112px, max-content) minmax(72px, max-content); align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--dsw-alias-border-l1); font-size: 13px; }
+.sm-row-head { border-top: 0; background: var(--dsw-alias-bg-layer-3); color: var(--dsw-alias-label-secondary); font-size: 12px; border-radius: var(--dsw-radius-md, 12px) var(--dsw-radius-md, 12px) 0 0; }
 .sm-row-body:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.sm-row-body[data-selected] { background: var(--dsw-alias-bg-layer-2); }
+.sm-row-body[data-selected] { background: var(--dsw-alias-bg-layer-3); }
 .sm-row-body:last-child { border-radius: 0 0 var(--dsw-radius-md, 12px) var(--dsw-radius-md, 12px); }
 .sm-cell-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .sm-session-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sm-session-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.sm-session-id { font-size: 11px; color: var(--dsw-alias-label-secondary); font-family: ui-monospace, Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sm-session-id { font-size: 11px; color: var(--dsw-alias-label-tertiary); font-family: ui-monospace, Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .sm-badges { display: inline-flex; flex: none; gap: 6px; }
-.sm-cell-path { font-size: 12px; color: var(--dsw-alias-label-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-family: ui-monospace, Consolas, monospace; }
+.sm-cell-path { font-size: 12px; color: var(--dsw-alias-label-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .sm-cell-date { font-size: 12px; color: var(--dsw-alias-label-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .sm-cell-num { text-align: right; font-variant-numeric: tabular-nums; }
 .sm-badges { display: inline-flex; gap: 6px; margin-left: 8px; vertical-align: middle; }
 .sm-badge { font-size: 10px; line-height: 16px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); white-space: nowrap; }
 .sm-badge-running { color: var(--dsw-alias-state-success-primary); border-color: var(--dsw-alias-state-success-primary); }
-.sm-sort { display: inline-flex; align-items: center; justify-content: flex-start; gap: 4px; width: 100%; box-sizing: border-box; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.sm-sort { display: inline-flex; align-items: center; justify-content: flex-start; gap: 5px; width: 100%; box-sizing: border-box; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .sm-sort:hover { color: var(--dsw-alias-label-primary); }
-.sm-sort:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
 .sm-sort-end { justify-content: flex-end; }
-.sm-sort-mark { font-size: 9px; }
+.sm-sort-icon { flex: none; width: 12px; height: 12px; color: var(--dsw-alias-label-tertiary); opacity: .38; transition: transform .15s ease, opacity .15s ease, color .15s ease; }
+.sm-sort[data-active='true'] .sm-sort-icon { opacity: .9; color: var(--dsw-alias-label-primary); }
+.sm-sort[data-dir='asc'] .sm-sort-icon { transform: rotate(180deg); }
 .sm-result-detail { font-size: 12px; color: var(--dsw-alias-label-secondary); white-space: pre-wrap; word-break: break-all; }
-.sm-empty { padding: 22px; text-align: center; color: var(--dsw-alias-label-secondary); font-size: 13px; border-radius: 0 0 var(--dsw-radius-md, 12px) var(--dsw-radius-md, 12px); }
-.sm-checkbox { width: 15px; height: 15px; accent-color: var(--dsw-alias-brand-primary); cursor: pointer; }
+.sm-empty { padding: 28px 16px; text-align: center; color: var(--dsw-alias-label-secondary); font-size: 13px; border-radius: 0 0 var(--dsw-radius-md, 12px) var(--dsw-radius-md, 12px); }
+.sm-checkbox { appearance: none; -webkit-appearance: none; display: inline-grid; place-content: center; width: 16px; height: 16px; margin: 0; padding: 0; flex: none; vertical-align: middle; border: 1px solid var(--dsw-alias-border-l3); border-radius: 4px; background: transparent; color: var(--dsw-alias-bg-base); cursor: pointer; transition: background-color .12s ease, border-color .12s ease, opacity .12s ease; }
+.sm-checkbox:hover:not(:disabled) { border-color: var(--dsw-alias-label-tertiary); }
+.sm-checkbox:checked, .sm-checkbox:indeterminate { background: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-label-primary); }
+.sm-checkbox::after { content: ''; width: 8px; height: 4px; border-left: 1.8px solid currentColor; border-bottom: 1.8px solid currentColor; transform: translateY(-1px) rotate(-45deg) scale(0); transition: transform .1s ease; }
+.sm-checkbox:checked::after { transform: translateY(-1px) rotate(-45deg) scale(1); }
+.sm-checkbox:indeterminate::after { width: 8px; height: 1.8px; border: 0; border-radius: 99px; background: currentColor; transform: translateY(0) scale(1); }
+.sm-checkbox:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.sm-checkbox:disabled { opacity: .35; cursor: default; }
 `;
 
     function apiUrl(routePath) {
@@ -210,10 +215,10 @@ window.__ModuleLoader__.load({
      * section. Re-entering the page paints this immediately and refreshes in the
      * background, so the archived list never flashes an empty frame first.
      */
-    const listCache = { items: [], totalBytes: 0, at: 0 };
+    const listCache = { items: [], at: 0 };
     const viewState = { sort: { key: 'created', dir: 'desc' } };
 
-    function SessionManagerPage({ t, localeId }) {
+    function SessionManagerPage({ t, localeId, refreshSessions }) {
       const [items, setItems] = React.useState(() => listCache.items);
       const [loading, setLoading] = React.useState(listCache.at === 0);
       const [loaded, setLoaded] = React.useState(listCache.at > 0);
@@ -224,7 +229,6 @@ window.__ModuleLoader__.load({
       const [confirming, setConfirming] = React.useState(false);
       const [result, setResult] = React.useState(null);
       const [sort, setSort] = React.useState(() => viewState.sort);
-      const [totalBytes, setTotalBytes] = React.useState(listCache.totalBytes);
       const selectAllRef = React.useRef(null);
       const cancelRef = React.useRef(null);
 
@@ -241,12 +245,9 @@ window.__ModuleLoader__.load({
         try {
           const body = await getJson('/session-manager/list');
           const next = Array.isArray(body.items) ? body.items : [];
-          const bytes = typeof body.totalBytes === 'number' ? body.totalBytes : 0;
           listCache.items = next;
-          listCache.totalBytes = bytes;
           listCache.at = Date.now();
           setItems(next);
-          setTotalBytes(bytes);
           setLoaded(true);
           const alive = new Set(next.map((item) => item.id));
           setSelected((prev) => {
@@ -360,11 +361,8 @@ window.__ModuleLoader__.load({
       };
 
       const reasonText = (reason) => {
-        if (reason === 'session-running' || reason === 'session-live' || reason === 'agent-running') return t('reasonLive');
+        if (reason === 'session-running') return t('reasonLive');
         if (reason === 'not-archived') return t('reasonNotArchived');
-        if (reason === 'storage-not-found') return t('reasonNoStorage');
-        if (reason === 'storage-busy') return t('reasonBusy');
-        if (reason === 'locked') return t('reasonLocked');
         if (reason === 'invalid-session-id') return t('reasonInvalid');
         return reason;
       };
@@ -415,12 +413,23 @@ window.__ModuleLoader__.load({
             setResult({ tone: 'error', text: `${t('loadFailed')}${String(error?.message ?? error)}`, detail: '' });
           } finally {
             setBusy(false);
+            // The sidebar reads the Client session catalog, not this page's
+            // list response. After a successful Host-side delete, refresh that
+            // catalog too; otherwise its old summary survives and gets rendered
+            // in Ungrouped (membership is gone) until the next app start.
+            if (route === 'delete') {
+              try {
+                await refreshSessions();
+              } catch (error) {
+                console.warn('dsh-archive-sessions: sidebar refresh failed', error);
+              }
+            }
             // Repaint from the response that is already on screen: a normal
             // refresh would swap the list for a loading state and back.
             await refresh({ silent: true });
           }
         },
-        [busy, refresh, t],
+        [busy, refresh, refreshSessions, t],
       );
 
       const selectionNote = hiddenSelected > 0
@@ -515,12 +524,23 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: alignRight ? 'sm-sort sm-sort-end' : 'sm-sort',
             title: t('sortHint'),
+            'data-active': sort.key === key ? 'true' : 'false',
+            'data-dir': sort.key === key ? sort.dir : undefined,
             onClick: () => toggleSort(key),
           },
           label,
-          sort.key === key
-            ? h('span', { className: 'sm-sort-mark', 'aria-hidden': true }, sort.dir === 'asc' ? '▲' : '▼')
-            : null,
+          h('svg', {
+            className: 'sm-sort-icon',
+            width: 12,
+            height: 12,
+            viewBox: '0 0 12 12',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.4,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+            'aria-hidden': true,
+          }, h('path', { d: 'M2.5 4.5 6 8l3.5-3.5' })),
         ),
       );
 
@@ -696,7 +716,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale'],
+      inject: ['slots', 'locale', 'sessions'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, dicts), 'dsh-archive-sessions: dictionaries');
         ctx.effect(() => {
@@ -708,6 +728,7 @@ window.__ModuleLoader__.load({
           return () => style.remove();
         }, 'dsh-archive-sessions: styles');
         const t = ctx.locale.bind(NS);
+        const refreshSessions = () => ctx.sessions.refresh();
         // Read at render time: the settings shell re-renders outlets on a locale
         // revision bump, so a thunk follows a language switch without re-registering.
         const localeId = () => {
@@ -723,8 +744,8 @@ window.__ModuleLoader__.load({
           order: 50,
           label: () => t('nav'),
           locale: NS,
-          inject: () => ({ t, localeId }),
-        }, () => h(SessionManagerPage, { t, localeId }))), 'dsh-archive-sessions: settings section');
+          inject: () => ({ t, localeId, refreshSessions }),
+        }, () => h(SessionManagerPage, { t, localeId, refreshSessions }))), 'dsh-archive-sessions: settings section');
         // Registered beside the page and disposed with it: a nav row without its
         // own glyph is exactly the state this exists to avoid. The shell matches
         // by section id and renders this instead of its default glyph.

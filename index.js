@@ -18,8 +18,8 @@
  * - The Web UI groups sessions by Workspace record, which has no per-session
  *   removal API; membership is therefore edited through the live `workspace`
  *   domain the registry already has open (same durable file).
- * - `connection` is the only authenticator these routes have, so its absence
- *   fails closed rather than opening a data-destroying endpoint.
+ * - WebServer owns route admission. These routes declare `auth: 'required'`
+ *   and receive the admitted Peer; only an owner Peer may manage archives.
  */
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -60,10 +60,13 @@ function mountRoutes(ctx, config) {
     ctx.webServer.register({
       kind: 'exact',
       path: routePath,
-      handler: async (request, response) => {
-        const rejection = requestRejection(ctx, request);
-        if (rejection !== undefined) {
-          sendJson(response, rejection, { ok: false, error: 'forbidden' });
+      auth: 'required',
+      handler: async (request, response, peer) => {
+        // WebServer has already run the Host/Origin fence and credential
+        // verification. These administrative routes are for the local owner
+        // only: an authenticated API Peer must not list or destroy archives.
+        if (peer?.principal.kind !== 'owner') {
+          sendJson(response, 403, { ok: false, error: 'forbidden' });
           return;
         }
         if (request.method !== method) {
@@ -88,30 +91,6 @@ function mountRoutes(ctx, config) {
   };
 }
 
-/**
- * The host's own request gate.
- *
- * `ctx.connection.requestRejection` applies Connection's Host/Origin checks and
- * browser authentication. A composition that mounts no Connection service has
- * no way to authenticate the call, and these routes destroy durable data, so a
- * missing gate is a rejection: an absent service must never read as "allowed".
- */
-function requestRejection(ctx, request) {
-  let connection;
-  try {
-    connection = ctx.get?.('connection');
-  } catch {
-    return 403;
-  }
-  if (connection === undefined || typeof connection?.requestRejection !== 'function') return 403;
-  try {
-    const rejection = connection.requestRejection(request);
-    return typeof rejection === 'number' ? rejection : undefined;
-  } catch {
-    return 403;
-  }
-}
-
 async function handleList(ctx, config) {
   // Sweep archive entries whose Session is gone before listing. A delete removes
   // its own entry (dropArchiveEntry), but residue from an interrupted queue, a
@@ -134,7 +113,6 @@ async function handleList(ctx, config) {
   );
   const titles = await readTitles(ctx, selected.map((record) => record.header.id));
   const items = [];
-  let totalBytes = 0;
   for (const record of selected) {
     const id = record.header.id;
     const entry = index.get(id);
@@ -142,7 +120,6 @@ async function handleList(ctx, config) {
     // removed. Such a ghost has nothing this page could act on, so it is skipped.
     if (entry === undefined && record.persisted !== true) continue;
     const bytes = entry?.bytes ?? 0;
-    totalBytes += bytes;
     items.push({
       id,
       title: titles.get(id) ?? null,
@@ -158,7 +135,7 @@ async function handleList(ctx, config) {
       bytes,
     });
   }
-  return { ok: true, items, totalBytes };
+  return { ok: true, items };
 }
 
 /**
@@ -252,9 +229,10 @@ async function readTitles(ctx, ids) {
  * The archived and pinned id sets.
  *
  * The live `workspace` domain is authoritative: the registry writes through it,
- * so it is never behind an in-flight mutation the way the JSON file can be. The
- * file read stays as the fallback for a composition where the domain is not
- * open to this plugin.
+ * so it is never behind an in-flight mutation the way the JSON file can be.
+ * Fallback: a storage backend that is not JSON keeps no `workspace.json`, so
+ * the file read is a best-effort fallback only and returns empty sets when the
+ * domain is not open and no JSON file exists.
  */
 async function readArchivedState(ctx, config) {
   const archived = new Set();
@@ -301,10 +279,10 @@ async function handleDelete(ctx, config, ids) {
     // the harness keeps the live object and renders its list row from memory, and
     // it exposes no public unload API (only the AgentHandle's owner can dispose
     // it). Deleting the log alone is still worth doing — the bytes go now — but
-    // the archive entry has to stay, or the empty ghost falls back into the
-    // conversation list, which is the "deleted conversation came back" report.
-    // The final bookkeeping (entry, membership) is queued for the next start,
-    // where no Session holds the id.
+    // the archive entry has to stay, or the ghost falls back into the
+    // conversation list. The final archive-entry cleanup is queued for the next
+    // start, where no Session holds the id; reconciliation must leave that entry
+    // alone while the Session is still live.
     if (sessionAttached(ctx, id)) {
       const directory = await findSessionDirectory(sessionsRoot, id);
       if (directory !== undefined) {
@@ -443,20 +421,13 @@ export function sessionAttached(ctx, id) {
 }
 
 /**
- * Drop the archive entry that keeps a deleted Session in the archived group.
+ * Drop an archive entry as part of final cleanup.
  *
- * The archive set is a listing source in its own right: an id in it shows up
- * under "show archived" and answers "unarchive", even with no log behind it.
- * Once the log is gone and the Workspace membership is dropped, that entry is
- * the last thing keeping a data-less row alive, so a delete removes it — always.
- *
- * An earlier build skipped this while the Session was still resident in the
- * process, reasoning that the entry was the only thing hiding the Session. That
- * was wrong: the archived group reads the same entry, so the "hidden" Session
- * stayed listed as an archived row and could be restored from memory, which is
- * exactly the report that the delete "did not stick until a restart". With the
- * membership already removed there is nothing left to render the row from, so
- * the entry goes unconditionally.
+ * Called for a cold Session after its log is removed, by the startup drain when
+ * no process holds the Session any more, or by reconciliation when the corpus
+ * and on-disk directory no longer contain it. It is deliberately not called
+ * for a resident Session that is still in `ctx.sessions`: its live list row
+ * would become visible as an Ungrouped or ordinary conversation until restart.
  *
  * @returns {Promise<boolean>} whether the entry is gone (always true).
  */
@@ -545,8 +516,8 @@ async function drainTombstones(ctx, config) {
         await fs.rm(directory, { recursive: true, force: true });
       }
       // Only after the log is really gone: drop the bookkeeping that hid it.
-      // The entry always goes: keeping it for a resident Session is what left
-      // deleted rows listed under "show archived" and restorable by unarchiving.
+      // This drain runs at startup or teardown, when the Session's log handle is
+      // gone; live sessions are kept archived by the request-time sweep instead.
       await bestEffort(id, 'archive-entry', warnings, () => dropArchiveEntry(ctx, id));
       try { await ctx.workspaceRegistry.unpinSession?.(id); } catch {}
       await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
@@ -573,7 +544,9 @@ async function drainTombstones(ctx, config) {
  * id absent from it, and not resident in this process, has nothing left to hide.
  *
  * The sweep runs at activation and before every listing, so residue does not
- * need a restart to disappear.
+ * need a restart to disappear. A deletion tombstone does not bypass the
+ * liveness/disk checks: it means cleanup is queued, not that a still-live
+ * record may be unarchived and exposed in the sidebar.
  */
 async function reconcileArchived(ctx, config) {
   const { archived } = await readArchivedState(ctx, config);
@@ -592,19 +565,22 @@ async function reconcileArchived(ctx, config) {
   // directory on disk is the durable truth, and the deletion queue names ids that
   // were already deleted by this plugin.
   const index = await sessionDirectoryIndex(persistenceSessionsRoot(ctx, config), archived);
-  const tombstoned = new Set(await readTombstones(tombstonePath(ctx, config)));
   const projectionDir = path.join(workspaceStorageRoot(ctx, config), 'session_projcache', 'sessions');
   const warnings = [];
   for (const id of archived) {
-    const queued = tombstoned.has(id);
-    if (!queued) {
-      const live = ctx.get?.('sessions')?.get?.(id) !== undefined
-        || ctx.get?.('agents')?.get?.(id) !== undefined;
-      // A just-created Session has no directory until its first append; only a
-      // log that is gone, or a record the corpus dropped, is residue.
-      if (live) continue;
-      if (corpus.has(id) && index.has(id)) continue;
-    }
+    const live = ctx.get?.('sessions')?.get?.(id) !== undefined
+      || ctx.get?.('agents')?.get?.(id) !== undefined;
+    // Deleting a resident Session removes its log now, but the process still
+    // holds the Session object. Keeping the archive entry is what hides that
+    // live row; unarchiving it here (the old queued branch) moved the deleted
+    // conversation straight into the sidebar's Ungrouped group until restart.
+    if (live) continue;
+    // A queued cold deletion can also still have its log after a failed
+    // remove. It is pending, not residue: keep it hidden until a later drain
+    // succeeds. A just-created Session has no directory until its first
+    // append; only a log that is gone, or a record the corpus dropped, is safe
+    // to reconcile.
+    if (corpus.has(id) && index.has(id)) continue;
     try { await ctx.workspaceRegistry.unarchiveSession(id); } catch {}
     try { await ctx.workspaceRegistry.unpinSession?.(id); } catch {}
     await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));

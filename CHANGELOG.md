@@ -1,5 +1,59 @@
 # Changelog
 
+## 1.2.12
+
+### Changed
+
+- **Housekeeping before the public release.** Removed the dead Client `totalBytes` state and the unused Host `totalBytes` payload field (the page sums the rows it renders), dropped an empty leftover `dist/` directory and the two superseded design explorations, and aligned README, locale metadata and the design note with the concise UI copy.
+- **Verification.** `npm run check` passes and all 18 tests pass, including the list-route contract updated for the trimmed payload. This release exists so the feature set of >=1.2.6 ships on GitHub Releases and npm.
+
+## 1.2.11
+
+### Fixed
+
+- **The table header no longer merges into DSH's Settings background.** DSH renders the Settings dialog on `--dsw-alias-bg-layer-2`; the header used that same token, so it disappeared into the container. Content surfaces now map the approved mock's layer hierarchy onto the real dialog: header, normal buttons, selected rows and the delete confirmation sit on layer 3, the table body follows the dialog's layer 2, and the outline Delete button uses layer 2. The full approved typography and spacing (title 20px, 13px description, 32px controls, 2fr/1.55fr columns) has also been synced to the actual plugin CSS.
+
+## 1.2.10
+
+### Changed
+
+- **Shorter search placeholder.** “在已归档会话中搜索标题、工作目录或会话 ID…” is now “搜索已归档会话…” (“Search archived sessions…” in English); the page is already archived-only, so the placeholder no longer repeats the title/workspace/ID list.
+
+## 1.2.9
+
+### Changed
+
+- **The Session Manager uses the approved plain DSH-default styling.** The page description is now “搜索已归档的会话，恢复或永久删除。” / “Search archived sessions, then restore or permanently delete them.”, native checkboxes were replaced by a compact neutral custom control with checked/indeterminate/disabled states, the text sort triangles became SVG chevrons that rotate with sort direction, and the empty table stays at content height instead of stretching.
+
+## 1.2.8
+
+### Fixed
+
+- **Deleted archived sessions leave the sidebar immediately, without restarting DSH.** The Host cleanup was not enough: the sidebar reads the Client session catalog, which still held the deleted Session's summary. With workspace membership removed, that stale summary rendered under “未分组” until the app restarted. The Settings page now injects `ctx.sessions` and calls `ctx.sessions.refresh()` after a delete; the manifest lists `@deepseek-ai/dsh-api-session-controller` in `dsh.client.inject`. Cold sessions vanish in the same action, while resident queued sessions stay hidden as archived until their final cleanup at startup.
+- **Coverage for both halves of the fix.** Added a Host regression for immediate cold-session deletion and a Client manifest/source guard for the session-catalog injection and refresh call. The full suite now has 18 tests.
+
+## 1.2.7
+
+### Fixed
+
+- **A pending-deleted resident conversation no longer moves into the sidebar's “未分组” group.** The page refreshes its list immediately after a delete; that sweep treated a queued tombstone as proof the Session was gone and unarchived it while the live Session was still in memory. With its workspace membership removed, the still-listed Session appeared under Ungrouped until restart. Reconciliation now never clears the archive entry for a live Session, and also keeps a queued Session whose log still exists on disk. Genuine residue without a live Session or directory is still cleared.
+- **Regression coverage for the delete → refresh path.** `test/routes.test.mjs` now drives an actual resident delete followed by the list refresh and asserts the archive entry remains, membership and pin are cleared, the log is removed, and the pending row stays hidden. It also covers queued sessions with an existing log and ordinary residue cleanup.
+
+## 1.2.6
+
+### Fixed
+
+- **Session Manager loads again on current DSH.** DSH removed
+  `connection.requestRejection` in favor of WebServer route admission. The plugin
+  kept calling that removed method, so every authenticated request to
+  `/session-manager/*` was answered `403` with `{"ok":false,"error":"forbidden"}`.
+  The routes now declare `auth: 'required'`, use the admitted Peer passed to the
+  handler, and require an owner Peer. Missing or non-owner Peers are still
+  refused; listing, restore, and delete respond normally again.
+- **Route regressions are covered.** The new `test/routes.test.mjs` exercises the
+  current WebServer contract: owner list response, missing/non-owner refusal,
+  route admission policy, failure status mapping, and method handling.
+
 ## 1.2.5
 
 ### Changed
