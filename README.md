@@ -1,46 +1,59 @@
 # dsh-archive-sessions
 
+> ⭐ **如果这个插件对你有帮助，欢迎点个 Star；问题反馈 QQ：2121038621**
+>
+> 项目地址：[github.com/xiaobaga281/dsh-archive-sessions](https://github.com/xiaobaga281/dsh-archive-sessions)
+
+![会话管理宣传图](https://raw.githubusercontent.com/xiaobaga281/dsh-archive-sessions/main/assets/promo.png)
+
 **会话管理** —— 在设置里搜索已归档的会话，查看磁盘占用，然后多选恢复或永久删除。
 
-A **Session Manager** page inside Settings that lists archived Harness sessions and lets you inspect, restore, and permanently delete them — with search, sorting, and multi-select batch actions.
+这是 DeepSeek Harness 设置页里的一个 **会话管理** 页面：列出已归档的会话，支持搜索、排序、多选，并可恢复或永久删除。
 
-## What it does
+## 功能
 
-- **Archived-only view** — unarchived sessions are never shown; the page is the place where archived records are managed.
-- **Search** — filters the list by title, workspace path, or session id (literal, case-insensitive).
-- **Sort** — click `Created` or `Size` in the header; the largest sessions are one click away, which is usually why this page gets opened.
-- **Multi-select** — select all (of the current list) / per-row checkboxes, then act on the selection. A selection survives a search change; the toolbar and the confirm sentence say how many selected records are not currently listed.
-- **Restore** — unarchives the selected sessions; they return to the conversation list in their workspace.
-- **Delete** — permanently removes the durable session log, its projection-cache checkpoint, and its workspace membership entry. Destructive actions ask for confirmation (Cancel holds focus, Escape closes) and show the reclaimed size afterwards.
-- **Size and totals** — each row shows the on-disk size of the session log; the line above the table sums what is currently listed.
-- **Plain DSH-default visuals** — the page reuses DSH theme tokens, a compact neutral checkbox, SVG sort chevrons, and a content-height empty state rather than a stretched table.
+- **仅管理已归档会话** —— 设置页只列出已归档的记录；未归档的对话可以从左栏的会话行菜单中删除（见下方「删除」）。
+- **搜索** —— 按标题、工作区路径或会话 ID 过滤列表（字面匹配，不区分大小写）。
+- **排序** —— 点击表头的「创建时间」或「大小」即可排序；最大的会话只需一次点击就能找到，这通常就是打开此页的原因。
+- **多选** —— 可以全选当前列表或逐行勾选，再对所选记录执行操作。切换搜索条件后已选项会保留；工具栏和确认文案会说明有多少已选项不在当前列表中。
+- **恢复** —— 取消归档所选会话，它们会回到各自工作区的会话列表中。
+- **从左栏删除** —— 会话行的 **…** 菜单提供 **删除会话**，使用与设置页相同的危险操作确认框，并调用同一个接口，因此适用同样的安全检查，同时也支持未归档的对话。
+- **删除** —— 永久移除持久化的会话日志、对应的投影缓存检查点和工作区成员记录。危险操作会要求确认（焦点默认落在「取消」，按 Escape 关闭），完成后显示释放的空间大小。确认成功的行会播放 **星尘轻散 / Stardust Drift** 离场动效：停留 100 ms，用 840 ms 消散成墨色粒子与 200 颗柔和尘埃，再用 220 ms 收起释放出的空间。删除最后一批时，空状态已提前融入收起过程：它的空间随行收起而增长，文案在最终位置渐显，随后由真实空状态原地接手，不会二次出现，也不会让表格边界跳动。失败的行不会播放动画。确认删除的驻留会话（返回 `ok: true, pending: true`）也会播放动效：其日志已经移除，列表会立即隐藏该行，只有归档记录留到下次启动时清理。清理警告不会阻止离场动效，因为删除结果仍然成立。所有结果都用一条短时 Toast 提示：在设置页中位于会话管理页面右上角、DSH 设置面板内部（用粘性定位的零高度停靠层，不推动列表）；从左栏会话行菜单删除时，使用窗口顶部的框架级 Toast。成功只显示绿色描边对勾和摘要；失败和清理警告使用警告/错误图标，并在同一个 Toast 中附带详情。所有 Toast 约 3.4 秒后淡出；失败的行会保留在表格中，作为持久记录。行内不再显示「驻留内存」或「已固定」徽标。开启减少动态效果时会直接移除；滚动、缩放、排序或组件卸载会干净地中止动效。
+- **大小** —— 每行显示会话日志在磁盘上的大小。
+- **在插件内复刻 DSH 原生外观** —— 搜索框复刻内置 `Input` 组件（32px 高、0.5px 的 `border-l4`、`radius-md`、`bg-layer-1`、业务主色焦点边框、前置搜索图标和清除按钮）；工具栏按钮复刻 `Button` 的 `sm` 尺寸（28px 高、12/18 字号行高、`radius-sm`、内缩描边细线、原生悬停/按下表面、主色填充）；复选框复刻内置的 16px `Checkbox`（`border-l4`、`radius-xs`、选中时主色填充）。表格外框复刻 DSH 原生设置卡片：0.5px 的 `settings-card-stroke`（即 `border-l4`）、`radius-xl`（20px）和 `settings-card-fill`。内部沿用 DSH 原生设置/工作区列表：0.5px 的 `border-l2` 行分隔线、13/20 字号行高、原生交互悬停/选中表面、`radius-md` 圆角数据行、内置的排序箭头图标，以及低调的说明文字色空状态。这些都是插件内的本地 CSS 和标记，不导入 DSH 包，也不依赖插件市场。
 
-## Safety model
+## 安全机制
 
-Reading these before trusting the delete button is worthwhile; each one is enforced in the host half, not in the page.
+信任删除按钮之前值得先读一遍；以下各项均由宿主端强制执行，而不是靠页面保证。
 
-- **The routes are authenticated by WebServer and restricted to the owner.** All three routes declare `auth: 'required'`, so WebServer applies Connection's Host/Origin checks and credential verification before dispatch. The handler also requires an owner `Peer`; an unauthenticated request never reaches it, and an API/non-owner Peer gets `403`. Without an authorization decision, `required` fails closed (`503`), not open.
-- **Only archived sessions can be deleted.** The endpoint re-reads the archived set and refuses (`not-archived`) for any id outside it. An unarchived conversation keeps its log even if a client asks by id.
-- **A session with work in flight is refused, not stopped.** The check reads the live `agent.status` **and** the recorded turn boundary, so a turn parked on an approval or a question is caught too. An idle resident session (opened, no turn running) stays deletable. Only resident sessions are asked: a log left behind by a crash is not "busy".
-- **A session the process still holds frees its bytes now, and its row on the next start.** The harness keeps opened/restored sessions in memory, lists them from that memory, and exposes no public unload API — only the owner of an `AgentHandle` can dispose one. So the log, projection checkpoint and workspace membership go immediately, while the archive entry stays: an empty ghost must not fall back into the conversation list. The queued id lets the next start drop the entry too.
-- **A session whose log cannot be removed yet is queued.** Same queue path: if the directory is still held (Windows write handle), the id is retried at the next start and on teardown.
-- **Best-effort steps report instead of failing silently.** Removing the pin, the workspace membership, or the projection checkpoint cannot fail the delete (the log is already gone), but each failure is returned as a `warnings` entry and shown on the page.
-- **Residue does not survive a restart, and does not need one.** The startup drain and the per-list sweep both remove workspace membership, projection checkpoints, and archive entries whose Session no longer exists anywhere — a deleted session leaves nothing behind, on disk or in the sidebar.
+- **路由由 WebServer 鉴权，并仅限本机所有者调用。** 三个接口都声明了 `auth: 'required'`，因此 WebServer 会在分发前执行 Connection 的 Host/Origin 检查和凭据校验。处理函数还要求调用方是所有者 `Peer`：未认证的请求不会到达处理函数，API 或其他非所有者 Peer 会收到 `403`。没有授权结论时，`required` 会默认拒绝（`503`），而不是放行。
+- **已归档和未归档的会话都能删除，但仅限本机所有者。** 接口仍要求所有者 Peer，仍会拒绝有任务在执行的会话。对于未归档且驻留在内存中的会话，会先将其归档作为屏蔽，防止其仍在显示的会话行掉回左栏，然后再释放日志。
+- **有任务在执行的会话会被拒绝删除，而不是被停止。** 检查同时读取实时的 `agent.status` **和** 已记录的轮次边界，因此停在审批或提问处的轮次也会被识别。空闲的驻留会话（已打开、当前没有轮次在运行）仍然可以删除。只检查驻留会话：崩溃后遗留的日志不算「忙碌」。
+- **删除会先记录，再执行破坏性操作。** 在写入归档屏蔽或移除任何日志之前，ID 会先写入 `pending-deletions.json`（串行写入，使用临时文件加原子重命名）。队列不可写或内容损坏时，删除会在任何破坏性步骤之前失败。只有日志、工作区成员记录、投影检查点和归档屏蔽都清理完毕，墓碑记录才会被移除；任何一步产生警告，都会保留墓碑与屏蔽，留待重试。
+- **已删除的 ID 会从原生会话语料中隐藏，而不仅仅是从本页隐藏。** 插件包装了公开的 `sessionQuery.listSessions`，过滤掉带墓碑记录的 ID。原生左栏、「显示已归档」/「仅显示已归档」筛选、重连基线和内容搜索都会读取这份语料，因此仍驻留内存的残留或清理到一半的删除都不会出现在那里。插件自己的页面和清理流程使用未过滤的读取入口。如果队列文件变得无法读取，本进程已经确认删除过的所有 ID 都会继续保持隐藏。
+- **原生取消归档路径和恢复接口都会拒绝已删除的 ID。** `workspace/session-unarchiving` 守卫会拒绝任何带墓碑记录的 ID；显式恢复接口会拒绝仍在队列中的 ID，以及本进程已经确认删除的 ID。只有恢复一个真实存在、未被删除的归档会话，才能让它回到左栏。删除、恢复、启动清理和归档残留清理按队列文件串行执行，因此与删除竞态的恢复会先等待，随后被拒绝。
+- **进程仍然持有的会话会立即释放字节，但归档记录要到下次启动才会移除。** Harness 会把打开或恢复过的会话保留在内存中，并从内存中列出它们；它没有公开的卸载 API，只有 `AgentHandle` 的持有者才能释放对应会话。日志、投影检查点和工作区成员记录会立即移除；归档屏蔽和墓碑记录会保留到进程不再持有该驻留会话后的一次启动。在此期间，语料过滤会让它不出现在任何原生左栏视图中。
+- **日志暂时无法移除的会话会连同已就位的屏蔽一起排队。** 如果目录仍被占用（Windows 写句柄），该 ID 会在下次启动和插件卸载时重试，并在重试成功前始终从原生列表中隐藏。
+- **清理步骤会如实报告，而不是静默失败。** 移除固定、工作区成员记录、投影检查点或归档屏蔽可能在日志已移除后产生警告；每项失败都会作为 `warnings` 条目返回，并显示在结果 Toast 中。带警告的删除仍会确认成功（日志已移除），但会保留墓碑记录和归档屏蔽，由启动清理重试这些收尾工作。
+- **成员关系通过公开的 Workspace API 处理。** `Workspace.detachSession` 会同时更新持久记录和 registry 的实体缓存，因此重连不会再把旧的成员关系带回来。只有 registry 不提供该 API 时，才会回退到直接修改存储表的路径。
+- **其他已打开的窗口会立即收到通知。** 已确认的删除（以及排队中的删除）会发出 DSH 自己的 `api-session/removed` 事件，让所有已连接的客户端立即移除缓存行；插件页面也会调用客户端的 `handleSessionRemoved` 更新自己的列表。之后的刷新或重连同样会在宿主端被过滤。
+- **「只有显式点击恢复，真实归档会话才会回来。」** 未被删除的归档会话仍保留原有恢复路径：在本页选中它并点击「恢复」即可取消归档，它会回到其工作区的左栏中。已删除的 ID 没有这样的路径：带墓碑记录时原生取消归档会被拒绝，恢复接口会拒绝仍在队列中的和已确认删除的 ID，而彻底移除的记录已经没有可恢复的日志或成员关系。
+- **残留无需等到重启就会消失。** 启动清理和每次列列表前的扫描会移除工作区成员记录、投影检查点和归档记录，只要对应会话已经不存在。对于仍然存活或仍带墓碑记录的 ID，它们绝不会移除其屏蔽。
 
-## Behavior and limits worth knowing
+## 行为与限制
 
-- **Deletion is real and immediate for a cold session**: the log directory under `~/.dsh/sessions/<workspace>/<session-id>/`, its `session_projcache` checkpoint, its Workspace `sessionIds` entry, and its archive entry are removed in one request. The page then refreshes DSH's Client session catalog (`ctx.sessions.refresh()`), so the sidebar row also disappears at once instead of showing a cached summary under “未分组” until restart.
-- **A resident session is deleted in two stages**: the log, cache and workspace membership go at once (space is freed, nothing is restorable from disk), while the archive entry stays as long as the process still holds the live Session. The page refreshes the Client session catalog and the default sidebar keeps the row hidden — it must not fall into “未分组” or back into the conversation list. The queued id drops the archive entry at the next start, when the process no longer holds the Session.
-- **Content search is not available**: the shipped full-text backend is not mounted for the main query service (`openAt: never`), so search covers metadata only. A literal-content search could be added on top of `sessionQuery.filterEvents`, at the cost of reading every archived log.
-- **The page cannot archive.** Archiving belongs to the conversation list; this page only manages what is already archived, so it lists nothing else.
+- **冷会话的删除是真实且立即生效的**：位于 `~/.dsh/sessions/<workspace>/<session-id>/` 的日志目录、它的 `session_projcache` 检查点、Workspace 记录中的 `sessionIds` 成员以及它的归档记录，都会在一次请求中移除。随后页面会刷新 DSH 的客户端会话目录（`ctx.sessions.refresh()`），宿主还会发出 `api-session/removed`，因此左栏会话行也会立刻消失，而不会在「未分组」下留下缓存摘要直到重启。
+- **驻留会话分两个阶段删除**：日志、缓存和工作区成员记录立即移除（空间已释放，磁盘上已无可恢复的内容），只要进程仍持有该会话，归档记录和墓碑记录就会保留。宿主会从原生语料中过滤这个带墓碑记录的 ID，并广播移除事件，因此默认左栏、「显示已归档」视图和重连基线都会忽略它；它既不会掉进「未分组」，也不会回到会话列表。当进程不再持有该会话后，启动清理会移除归档记录。
+- **不支持内容搜索**：内置全文检索后端未挂载到主查询服务（`openAt: never`），因此搜索只覆盖元数据。理论上可以在 `sessionQuery.filterEvents` 之上增加按字面内容搜索，代价是要读取每一份归档日志。
+- **本页不能归档。** 归档属于会话列表的功能；本页只管理已经归档的会话，因此不会列出其他会话。
 
-## Configuration
+## 配置
 
-Both roots are resolved at request time, in this order:
+两个根目录都在请求时解析，优先级如下：
 
-1. the row's own `config` (`sessionsRoot`, `storageRoot`),
-2. the `configEditor` view of the `@deepseek-ai/dsh-session-persistence-jsonl` / `@deepseek-ai/dsh-storage-json` rows (`root`),
-3. `$DSH_HOME` — `~/.dsh/sessions` and `~/.dsh/storages`.
+1. 插件行自身的 `config`（`sessionsRoot`、`storageRoot`）；
+2. `configEditor` 视图中 `@deepseek-ai/dsh-session-persistence-jsonl` / `@deepseek-ai/dsh-storage-json` 对应行的配置（`root`）；
+3. `$DSH_HOME` —— 即 `~/.dsh/sessions` 和 `~/.dsh/storages`。
 
 ```yaml
 - id: session-manager
@@ -50,42 +63,42 @@ Both roots are resolved at request time, in this order:
     storageRoot: 'D:\dsh-data\storages'
 ```
 
-## Files
+## 文件说明
 
-| File | Role |
+| 文件 | 作用 |
 |---|---|
-| `index.js` | Host half: registers `/session-manager/{list,restore,delete}` on the host `webServer`; reads the corpus through `ctx.sessionQuery`, the archived set through the live `workspace` domain, edits workspace membership, removes storage directories. |
-| `client.js` | Web half: registers the `settings.section` page, its `settings.section.icon` nav glyph, and its styles. |
-| `test/host.test.mjs` | Node test suite for the pure host logic (id validation, directory indexing, tombstone queue, per-id result handling). |
-| `test/routes.test.mjs` | Node tests for the WebServer route contract and deletion lifecycle: `auth: 'required'`, owner-only handlers, list responses, failure mapping, the method guard, cold deletion, and reconciliation of pending-deleted sessions. |
-| `test/client.test.mjs` | Regression guard that the Client bundle injects the Session Controller and refreshes the sidebar session catalog after a delete. |
-| `cordis.patch.yml` | Inserts the `session-manager` Loader row. |
-| `locale/en.json`, `locale/zh.json` | Display metadata shown by Plugin Manager and Settings. |
-| `icon.svg` | Original line-style mark. |
-| `designs/session-manager/` | Approved plain-DSH HTML preview (`default-dsh.html`) and its screenshots; not shipped in the npm tarball. |
+| `index.js` | 宿主端：在宿主的 `webServer` 上注册 `/session-manager/{list,restore,delete}`；通过 `ctx.sessionQuery` 读取会话语料，通过当前活动的 `workspace` 域读取归档集合，移除工作区成员关系并删除存储目录。 |
+| `client.js` | 网页端：注册 `settings.section` 页面、`settings.section.icon` 导航图标以及相关样式。 |
+| `test/host.test.mjs` | 宿主辅助函数的 Node 测试（ID 校验、目录索引、墓碑队列、逐 ID 结果处理、归档记录清理）。 |
+| `test/routes.test.mjs` | WebServer 路由约定与删除生命周期的 Node 测试：`auth: 'required'`、仅所有者可用的处理函数、列表响应、错误映射、HTTP 方法守卫、冷会话删除，以及待删除会话的清理。 |
+| `test/client.test.mjs` | 客户端包的回归测试：Session Controller 注入、左栏目录刷新、星尘离场动效、最后一批删除时的空状态交接，以及删除结果提示。 |
+| `cordis.patch.yml` | 插入 `session-manager` 的 Loader 行。 |
+| `locale/en.json`、`locale/zh.json` | 插件管理器和设置页中显示的元数据。 |
+| `icon.svg` | 原创的线性图标。 |
+| `designs/session-delete-ending/` | 已应用删除收尾效果的离线预览：[index.html](designs/session-delete-ending/index.html)、[overview.png](designs/session-delete-ending/overview.png) 和 [fixed-ending.gif](designs/session-delete-ending/fixed-ending.gif)。仅作设计参考，不包含在 npm 发布包中。 |
 
-## Install
+## 安装
 
-From npm:
+从 npm 安装：
 
 ```bash
 npm i dsh-archive-sessions
 ```
 
-Then add it to a profile's `dsh.profile.bundles` list (its `cordis.patch.yml` inserts the Loader row). Installing the package directory through Plugin Manager (`install_bundle`) works too.
+然后把它加入配置档案的 `dsh.profile.bundles` 列表（其中的 `cordis.patch.yml` 会插入 Loader 行）。也可以通过插件管理器（`install_bundle`）安装该包的目录。
 
-Host-side code changes require an app restart; client code reloads with the page when the host re-serves the bundle.
+宿主端代码改动需要重启应用才能生效；宿主重新提供客户端包后，客户端代码会随页面重新加载。
 
-## Develop
+## 开发
 
 ```bash
-npm test      # node --test "test/**/*.test.mjs"  (no dependencies)
-npm run check # node --check on both halves
-npm pack      # → dsh-archive-sessions-1.2.12.tgz（package/ 为根）
+npm test      # node --test "test/**/*.test.mjs"（无需安装依赖）
+npm run check # 对宿主端和客户端分别执行 node --check
+npm pack      # → dsh-archive-sessions-1.2.30.tgz（以 package/ 为根目录）
 ```
 
-The tarball contains exactly the `files` list plus `LICENSE`.
+打包产物仅包含 `files` 列表中的文件以及 `LICENSE`。
 
-## License
+## 许可证
 
 MIT © 2026 xiaobaga281
