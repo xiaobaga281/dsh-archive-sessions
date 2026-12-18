@@ -1,5 +1,126 @@
 # Changelog
 
+## 1.2.30
+
+### Changed
+
+- **README banner and contact line.** Added a promo banner at the top of the README together with a Star request and the feedback QQ channel (2121038621). The image uses an absolute GitHub raw URL so it renders on both GitHub and npm.
+
+## 1.2.29
+
+### Fixed
+
+- **The checkbox no longer jumps when it is checked.** The 16px checkbox was laid out as an inline box, so before checking it sat a couple of pixels higher than after checking. It now uses block layout and stays vertically centred in the row and header at all times.
+
+## 1.2.28
+
+### Changed
+
+- **Removed the summary line above the table.** The "共 N 条，占用 X" row — along with its flip-counter animation, styles, locale strings and tests — is gone. Row sizes and the delete confirmation total are unchanged.
+
+## 1.2.27
+
+### Changed
+
+- **The delete animation runs smoother with no visible change.** The stardust overlay finishes its drawing setup while it is still invisible, during the existing 100 ms hold, and unchanged digits in the summary counter are no longer rebuilt. Timing, particle count, motion, colors, output resolution and the visible frames are unchanged.
+- **Folder tidy-up.** Removed the outdated delete-feedback design draft, an unused button style, an unused row class, two unused list-response fields (`live`, `pinned`) and stale comments. The offline preview in `designs/session-delete-ending/` now embeds the current client.
+
+## 1.2.26
+
+### Fixed
+
+- **A deleted Session no longer comes back into the left Sidebar — in any view.** Deletion is now protected in depth, all inside the plugin: a write-ahead tombstone is recorded before any storage is touched; the public `sessionQuery.listSessions` corpus is filtered for tombstoned ids, so the native Sidebar, its “show archived” / “archived only” views, reconnect baselines and content search cannot list a deleted id; and a successful delete broadcasts DSH's own `api-session/removed` event so other open windows drop the cached row immediately. The page also forgets the row in its local client cache on confirmed success.
+- **Workspace membership now uses the public `Workspace.detachSession` API.** The previous direct table edit bypassed the registry entity cache; a reconnect could project the old membership back into the Sidebar. The fallback table path remains only for a registry without that API.
+- **A deleted id cannot be unarchived or restored while it is known to be deleted.** The `workspace/session-unarchiving` path (native unarchive button, archived filter, any other caller) is refused for tombstoned ids; the explicit restore route refuses both queued and already-completed deletions (an in-process memory remembers the latter). Only restoring a real, non-deleted archived Session can return it to the Sidebar. Restore, delete, startup drain and archive-residue reconciliation are serialized per queue file, so a restore racing a delete cannot overtake it.
+- **Cleanup is no longer reported as done before it is done.** Tombstone writes are serialized, written atomically (temp file + rename) and strict: a corrupt or unwritable queue aborts the delete before anything is removed instead of silently losing the marker. A delete is removed from the queue only after the log, membership, projection checkpoint and archive shield have all been cleaned. Any warning leaves the tombstone and archive shield in place for a retry; the drain and the per-list reconciliation never drop a shield for a still-resident or still-tombstoned Session. If the queue becomes unreadable, the plugin hides every id it already saw deleted rather than treating the queue as empty. A resident Session still cannot be unloaded through a public API, so it stays resident and hidden until restart; its tombstone keeps it out of every native list in the meantime.
+
+## 1.2.25
+
+### Fixed
+
+- **The table frame now uses DSH's native settings-card stroke, radius and fill.** The previous restore used a 1px `border-l1` with `radius-md`, which is not how DSH draws its rounded containers. The frame now matches the native `GeneralSection` / `ModelsSection` card: 0.5px solid `--dsw-alias-settings-card-stroke` (alias of `border-l4`), `--dsw-radius-xl` (20px) and `--dsw-alias-settings-card-fill`, with the inline fallback radius updated to 20px as well. Inner rows drop their own radius so only the card owns the rounded corners.
+
+## 1.2.24
+
+### Fixed
+
+- **The table's rounded outer frame is back.** The native-style pass had flattened the table onto the page ground and removed its border; the 会话管理 table again sits in its own rounded rectangle (`radius-md`, 1px `border-l1` hairline, `bg-layer-2` surface, `overflow: hidden`). Inside the frame the native DSH row styling stays: 0.5px `border-l2` hairlines, 13/20 text, interactive hover/selected surface, rounded body rows, native checkbox, sort chevron and quiet empty state.
+
+## 1.2.23
+
+### Changed
+
+- **Search, buttons and the table now replicate DSH's own components instead of using bespoke styling.** The search box copies the shipped `Input` atom: 32px, 0.5px `border-l4` hairline, `radius-md`, `bg-layer-1`, 14/22 input text and the business-primary focus border, with the shipped search-outline and close-outline glyphs and a clear control that appears once a query is typed. The toolbar buttons copy the shipped `Button` size `sm`: 28px, 12/18 text, `radius-sm`, outline inset hairline from `border-l3`, native hover/active surfaces and primary fill tokens; 恢复/删除/刷新 are outline buttons, 删除 keeps the error-colored label, and 刷新 carries the shipped refresh-outline icon. Checkboxes copy the shipped 16px `Checkbox` (border-l4, radius-xs, bg-layer-1, primary fill when checked, 8px dash when mixed). The table keeps its rounded frame (radius-md, hairline border-l1, layer-2 surface); inside it follows DSH's native settings/workspace lists: 0.5px `border-l2` row hairlines, 13/20 text, native interactive hover/selected surface, radius-md body rows, quiet caption-colored empty state and the shipped chevron for sort. These are local replications inside the plugin — no new dependency, no import from DSH packages, and nothing from the plugin market.
+
+## 1.2.22
+
+### Changed
+
+- **The "共 N 条，占用 X" summary now changes like a split-flap counter.** Only characters that differ between the old and new value rotate around their horizontal axis: the outgoing glyph flips away (220ms) and the incoming glyph flips in (280ms, 60ms delay) on the same right-aligned slot. Unchanged digits, punctuation and the unit stay still; a number that grows or shrinks a leading digit keeps its remaining digits in place. Outgoing glyphs are removed after the flip so shrinking numbers leave no empty slot. The line keeps the same height and width budget, assistive tech reads the complete sentence once (the animated copy is aria-hidden), and prefers-reduced-motion shows the final value immediately.
+
+## 1.2.21
+
+### Fixed
+
+- **The Settings-page Toast now appears inside the 会话管理 page, not behind DSH's settings panel.** DSH portals the settings panel at `z-index: 1000`; the frame-level `shell.overlay` sits at a lower layer, so the Toast was drawn underneath the panel. Settings outcomes now render a compact Toast in a sticky, zero-height dock at the page's top-right: inside the portalled panel, above the list, without moving the title, toolbar or table. Success uses a green outline check; failure and cleanup warnings show their details in the same Toast. All tones still auto-dismiss after about 3.4s and failed rows stay in the table. The Sidebar delete entry, which has no settings page open, keeps the frame-level Toast at the top of the window.
+
+## 1.2.20
+
+### Changed
+
+- **Delete feedback is now a short-lived top Toast, not a status line under the toolbar.** Both the Settings page and the Sidebar delete entry publish to one frame-level Toast: a 18px outline icon plus the summary, on DSH's toast surface with the shipped 12px/16px padding and 14px/22px text. Success is green-icon only and stays about 3.4s, then fades; errors and cleanup warnings use the warning/error icon tone, include their details in the same Toast, and fade on the same 3.4s timer. Failed rows remain in the table, so the list is the durable record. A newer outcome replaces the previous Toast; an old timer cannot dismiss it. Error and failure Toasts are announced assertively, success and warnings politely. The old inline colored status paragraph is gone.
+- **The pinned badge is gone too.** Rows now show neither 驻留内存 nor 已固定; only the session title and id remain in that cell. The now-unreachable badge paint path was removed from the exit capture too.
+
+## 1.2.19
+
+### Changed
+
+- **The delete dialog now copies DSH's own Workspace delete dialog.** It uses the shipped `Modal` metrics: a 380px panel on `--dsw-alias-bg-layer-2` with `--dsw-radius-panel` and `--dsw-elevation-prominent`, a 22px/24px header with a 16px medium title and a close button, a 14px/22px description indented 24px, and a right-aligned footer with an outline **取消** and a red-text outline **删除会话**. The mask uses `--dsw-alias-bg-mask-1` with the frame's overlay inset, and the panel fades in with the same transition. Only the copy differs.
+- **The resident-memory badge is gone.** Rows no longer show **驻留内存**; a session held in memory is not something this page needs to advertise. The pinned badge stays.
+
+## 1.2.18
+
+### Added
+
+- **Delete a Session from the Sidebar row menu.** The native Session menu now carries **删除会话 / Delete session**, drawn with DSH's own `trash-outline` artwork at the regular 1px weight so it matches the neighbouring entries. Selecting it opens the same destructive confirmation the Settings page uses, and the same plugin route performs the delete. It works for archived and unarchived conversations; a running Session is still refused.
+
+### Changed
+
+- **One modal confirmation instead of an inline bar.** Both the Sidebar entry and the Settings page now open a centered dialog over a mask: title, the record being deleted, Cancel and the destructive confirm button. Escape, the mask, or Cancel dismisses it; a failed call keeps the dialog open with the reason. The dialog is 400px wide rather than the full content width.
+- **The plugin may now delete unarchived Sessions.** The delete route no longer refuses ids outside the archived set. A resident unarchived Session is archived first as a shield so its live row cannot fall back into the Sidebar, then its log, workspace membership and projection checkpoint are removed, and the queued drain clears the shield at the next start. Cold unarchived Sessions are removed in one request and never touch the archive set.
+
+## 1.2.17
+
+### Changed
+
+- **Repository hygiene.** Removed the ignored 1.2.12 release staging folder, superseded interface and particle proposal folders, and duplicate/obsolete preview assets; the remaining design reference is the current ending preview. In the client, removed an unused status class, duplicate badge CSS, a never-styled animation class, and unread row metadata. In the host, dropped unused list fields (`updatedAt`, `parentSession`, `persisted`), the associated mtime scan, and an unused sweep warnings array. Updated stale comments and README file/version notes, refreshed the preview's embedded client, and removed dead ignore rules.
+- **Clean delete results now show only the status summary.** A successful resident delete used to add a secondary line saying the session was still in memory and its sidebar row would clear on the next start, and a page-level banner repeated that the sidebar record would clear on restart. Both notices are removed. A clean delete now shows only the colored summary (for example “成功 3 项，失败 0 项，释放 7.30 MB”); pending results still count as successful for the summary, local list removal, sidebar refresh, and the Stardust exit. Failure and cleanup-warning details are still shown when there is something to report.
+
+## 1.2.16
+
+### Fixed
+
+- **Deleting all remaining archived sessions now ends in one continuous motion.** Previously the rows collapsed to zero height, leaving only the table header, and the empty state appeared afterwards and pushed the bottom of the table back down. On the last batch the table now reserves the real empty state's measured height in advance, grows that space as the rows shrink, and fades the message in at the position it will occupy after the handoff. The table boundary therefore moves monotonically to its final height, the message stays still once visible, and React's real empty state replaces it in place with no second entrance. Non-last batches, timing, particle rendering and the reduced-motion/abort paths are unchanged.
+
+## 1.2.15
+
+### Changed
+
+- **The 星尘轻散 exit costs less to start and animate, with the same look.** The delete path now uses compact typed particle buffers instead of tens of thousands of temporary objects, shares parsed theme colors and static WebGL setup (one interleaved buffer, shared attribute locations, uniforms uploaded once), skips unchanged row background/border writes, and replaces the per-frame row geometry reads with a MutationObserver and ResizeObserver. During the collapse, invariant styles are set once. Hold/dissolve/settle timing, ink sampling, the 200 dust motes per row, motion, colors and output resolution are unchanged: the WebGL and Canvas2D renderers each produced pixel-identical frames to the previous build at every sampled moment of a deterministic eight-row animation.
+
+## 1.2.14
+
+### Fixed
+
+- **Multi-select delete now animates every row that leaves.** When a batch mixes a cold session (fully removed) with resident sessions (`ok: true, pending: true`, log freed now and archive entry dropped next start), only the cold row used to dissolve; the resident rows disappeared without the exit. The animation now runs for every confirmed successful id in the batch, and all of them collapse together. Failed rows still stay put and never animate.
+
+## 1.2.13
+
+### Added
+
+- **“星尘轻散” delete exit.** After a permanent delete succeeds, the successful rows dissolve into the pixels they were already showing: a 100 ms hold, an 840 ms stardust dissolve (one core particle per ink sample plus 200 soft dust motes per row) and a 220 ms collapse of the freed space. Timing, particle counts, drift and glow match the approved `designs/session-delete-particles` proposal. The renderer is WebGL with a Canvas2D fallback; both use the same palette logic (cool white dust on dark, slate dust on light).
+- **The animation never hides an outcome.** It only plays for ids the delete route confirmed removed (`ok: true`, not `pending`); failed and queued ids keep their existing rows and selection. Cleanup warnings do not suppress the exit because the delete result still stands. Multi-select dissolves all successful rows together. Reduced motion and hidden tabs skip straight to removal, a scroll, resize, sort or unmount aborts cleanly, and the particle layer is viewport-fixed so it cannot add scrollbars or be clipped by the settings dialog. The rest of the page (confirmation, busy guard, sidebar refresh, list refresh, error reporting) is unchanged.
+
 ## 1.2.12
 
 ### Changed

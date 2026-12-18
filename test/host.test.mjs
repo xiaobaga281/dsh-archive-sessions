@@ -41,7 +41,7 @@ test('SAFE_ID accepts session ids and blocks traversal', () => {
   }
 });
 
-test('sessionDirectoryIndex measures only the ids the page will render', async () => {
+test('sessionDirectoryIndex measures file bytes only for the requested ids', async () => {
   const root = await tempRoot();
   const sessions = path.join(root, 'sessions');
   await plantFile(path.join(sessions, '--D-1--', 'session-a', 'session.v4.jsonl.zstd'), 10);
@@ -52,7 +52,6 @@ test('sessionDirectoryIndex measures only the ids the page will render', async (
   const onlyA = await sessionDirectoryIndex(sessions, new Set(['session-a']));
   assert.deepEqual([...onlyA.keys()], ['session-a']);
   assert.equal(onlyA.get('session-a').bytes, 10);
-  assert.ok(onlyA.get('session-a').mtime > 0, 'newest write time is recorded');
 
   const flat = await sessionDirectoryIndex(sessions, new Set(['session-c']));
   assert.equal(flat.get('session-c')?.bytes, 3);
@@ -108,24 +107,12 @@ test('sessionAttached tells a live Session from a cold one', () => {
   assert.equal(sessionAttached(broken, 'session-a'), false);
 });
 
-test('dropArchiveEntry clears an id once nothing holds the Session', async () => {
+test('dropArchiveEntry unarchives the requested id and reports completion', async () => {
   const unarchived = [];
   const ctx = {
-    // No resident Session and no live Agent: the entry is residue, not a shield.
-    get: (name) => (name === 'sessions' || name === 'agents' ? { get: () => undefined } : undefined),
-    workspaceRegistry: { unarchiveSession: async (id) => { unarchived.push(id); } },
-  };
-
-  assert.equal(await dropArchiveEntry(ctx, 'session-a'), true);
-  assert.deepEqual(unarchived, ['session-a']);
-});
-
-test('dropArchiveEntry clears the entry even for a stale resident Session', async () => {
-  const unarchived = [];
-  const ctx = {
-    // A leftover Session object must not keep a data-less archived row alive:
-    // the archived group lists it and "unarchive" would restore it from memory.
-    get: (name) => (name === 'sessions' ? { get: (id) => ({ id }) } : undefined),
+    // This helper only clears the entry; callers decide when a live Session
+    // still needs it as a shield (see the route lifecycle tests).
+    get: () => { throw new Error('dropArchiveEntry must not consult liveness itself'); },
     workspaceRegistry: { unarchiveSession: async (id) => { unarchived.push(id); } },
   };
 

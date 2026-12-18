@@ -10,14 +10,19 @@
  * the session's durable log directory under the persistence root, its
  * projection-cache checkpoint, and its Workspace membership entry.
  *
- * Three harness facts shape the flow:
+ * Four harness facts shape the flow:
  * - A Session opened in this process stays resident with no public unload API,
  *   so the archive entry is kept while it lives: that entry is what keeps the
  *   leftover out of the conversation list. The entry is dropped later by the
  *   startup drain, once the process that held the Session is gone.
- * - The Web UI groups sessions by Workspace record, which has no per-session
- *   removal API; membership is therefore edited through the live `workspace`
- *   domain the registry already has open (same durable file).
+ * - The Web UI groups sessions by Workspace record. Membership is removed
+ *   through each Workspace's public `detachSession` API so the registry's own
+ *   entity cache and the durable record stay in step; editing the storage
+ *   domain table directly would leave a stale cache that returns the deleted
+ *   Session to the Sidebar on the next baseline/reconnect.
+ * - A deleted Session stays tombstoned. While a tombstone exists, the native
+ *   unarchive path is refused, so only the explicit restore route for a
+ *   non-deleted archived Session can return it to the Sidebar.
  * - WebServer owns route admission. These routes declare `auth: 'required'`
  *   and receive the admitted Peer; only an owner Peer may manage archives.
  */
@@ -30,20 +35,128 @@ export const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 const MAX_BODY_BYTES = 256 * 1024;
 
+/**
+ * Ids this plugin is unarchiving as part of its own cleanup. The native
+ * `workspace/session-unarchiving` guard lets these through even though the id
+ * is still tombstoned.
+ */
+const internalUnarchives = new Map();
+
+/**
+ * Ids this process has seen tombstoned, keyed by tombstone file. Kept after a
+ * tombstone is removed: a completed delete is permanent for this process too,
+ * so a late request or a corrupt queue file cannot make it restorable.
+ */
+const knownDeletedIds = new Map();
+
+function knownDeletedFor(file) {
+  let ids = knownDeletedIds.get(file);
+  if (ids === undefined) {
+    ids = new Set();
+    knownDeletedIds.set(file, ids);
+  }
+  return ids;
+}
+
+function rememberDeletedIds(file, ids) {
+  const known = knownDeletedFor(file);
+  for (const id of ids) known.add(id);
+}
+
+/**
+ * Ids to hide from the native corpus. Reads the durable queue; if that read
+ * fails, falls back to every id this process has already seen deleted rather
+ * than to an empty set (which would let a ghost reappear).
+ */
+async function tombstonesForVisibility(file) {
+  try {
+    const ids = await readTombstonesStrict(file);
+    rememberDeletedIds(file, ids);
+    return new Set(ids);
+  } catch {
+    return new Set(knownDeletedFor(file));
+  }
+}
+
+/** Serialize delete lifecycle work (delete, restore, drain, reconcile) per queue file. */
+const deleteWorkLocks = new Map();
+
+function serializeDeleteWork(file, operation) {
+  const previous = deleteWorkLocks.get(file) ?? Promise.resolve();
+  const run = previous.catch(() => {}).then(operation);
+  const tail = run.catch(() => {});
+  deleteWorkLocks.set(file, tail);
+  tail.then(() => {
+    if (deleteWorkLocks.get(file) === tail) deleteWorkLocks.delete(file);
+  });
+  return run;
+}
+
+function beginInternalUnarchive(id) {
+  internalUnarchives.set(id, (internalUnarchives.get(id) ?? 0) + 1);
+}
+
+function endInternalUnarchive(id) {
+  const count = (internalUnarchives.get(id) ?? 0) - 1;
+  if (count <= 0) internalUnarchives.delete(id);
+  else internalUnarchives.set(id, count);
+}
+
 export function apply(ctx, config) {
   const settings = config ?? {};
   ctx.inject(['webServer', 'sessionQuery', 'workspaceRegistry', 'sessions'], (hctx) => {
     hctx.effect(() => {
+      // Hide tombstoned ids from every consumer of the public corpus listing —
+      // including the native Session list and its archived/show-archived modes.
+      // A resident deleted Session is still in ctx.sessions, so without this a
+      // native list refresh or reconnect would bring the ghost back into the
+      // Sidebar even though its log and workspace membership are gone. The
+      // plugin's own page and cleanup read the unfiltered listing.
+      const query = hctx.sessionQuery;
+      const originalListSessions = query?.listSessions;
+      let filteredListSessions;
+      if (typeof originalListSessions === 'function') {
+        filteredListSessions = async function (signal) {
+          const records = await originalListSessions.call(this, signal);
+          const pending = await tombstonesForVisibility(tombstonePath(hctx, settings));
+          return pending.size === 0 ? records : records.filter((record) => !pending.has(record?.header?.id));
+        };
+        filteredListSessions.unfiltered = originalListSessions;
+        try { query.listSessions = filteredListSessions; } catch {}
+      }
       const disposeRoutes = mountRoutes(hctx, settings);
-      // A previous run may have queued deletions whose log files were still held
-      // open by that process. Those handles are gone by now, so finish the job —
-      // then drop the archive entries that no longer have a Session behind them.
+      // Finish any queued deletion work (leftover logs or archive entries),
+      // then sweep archive entries that no longer have a Session behind them.
       drainTombstones(hctx, settings)
         .then(() => reconcileArchived(hctx, settings))
         .catch(() => {});
+      // A deleted Session must stay hidden while this process still holds its
+      // live object: a native unarchive (Sidebar menu, archived filter, or a
+      // restore route) must not expose the tombstoned ghost. Cleanup itself
+      // calls dropArchiveEntry, which marks the id as an internal unarchive.
+      if (typeof hctx.on === 'function') {
+        hctx.effect(() => hctx.on('workspace/session-unarchiving', async ({ sessionId }) => {
+          if (internalUnarchives.has(sessionId)) return;
+          const file = tombstonePath(hctx, settings);
+          let pending;
+          try {
+            pending = await readTombstonesStrict(file);
+            rememberDeletedIds(file, pending);
+          } catch {
+            pending = [...knownDeletedFor(file)];
+            if (!pending.includes(sessionId)) throw fail('session-deleted');
+          }
+          if (pending.includes(sessionId)) throw fail('session-deleted');
+        }), 'dsh-archive-sessions: deleted session unarchive guard');
+      }
       return () => {
         disposeRoutes();
-        // Best-effort pass while this process is on its way out.
+        if (filteredListSessions !== undefined && query.listSessions === filteredListSessions) {
+          try { query.listSessions = originalListSessions; } catch {}
+        }
+        // Best-effort pass while this process is on its way out. drainTombstones
+        // itself skips ids that are still live, so a plugin reload cannot drop
+        // the archive shield of a resident deleted Session.
         drainTombstones(hctx, settings).catch(() => {});
       };
     }, 'dsh-archive-sessions: http routes');
@@ -53,7 +166,7 @@ export function apply(ctx, config) {
 function mountRoutes(ctx, config) {
   const endpoints = [
     { method: 'GET', path: '/session-manager/list', run: () => handleList(ctx, config) },
-    { method: 'POST', path: '/session-manager/restore', run: (ids) => handleBatch(ids, (id) => ctx.workspaceRegistry.unarchiveSession(id)) },
+    { method: 'POST', path: '/session-manager/restore', run: (ids) => handleRestore(ctx, config, ids) },
     { method: 'POST', path: '/session-manager/delete', run: (ids) => handleDelete(ctx, config, ids) },
   ];
   const disposers = endpoints.map(({ method, path: routePath, run }) =>
@@ -91,6 +204,12 @@ function mountRoutes(ctx, config) {
   };
 }
 
+async function allSessions(ctx, config) {
+  const query = ctx.sessionQuery;
+  const reader = query?.listSessions?.unfiltered ?? query?.listSessions;
+  return reader.call(query);
+}
+
 async function handleList(ctx, config) {
   // Sweep archive entries whose Session is gone before listing. A delete removes
   // its own entry (dropArchiveEntry), but residue from an interrupted queue, a
@@ -98,15 +217,15 @@ async function handleList(ctx, config) {
   // and stays clickable in the sidebar's archived group. The corpus is the
   // authority, so a failed listing leaves the set alone.
   try { await reconcileArchived(ctx, config); } catch {}
-  const records = await ctx.sessionQuery.listSessions();
-  const { archived, pinned } = await readArchivedState(ctx, config);
+  const records = await allSessions(ctx, config);
+  const { archived } = await readArchivedState(ctx, config);
   const pending = new Set(await readTombstones(tombstonePath(ctx, config)));
   // The page manages archived records only. Filtering here (rather than in the
   // browser) means titles are folded for the handful of archived Sessions
   // instead of every Session in the corpus — each title read is a log body read.
   const selected = records.filter((record) => archived.has(record.header.id));
   // One directory scan, narrowed to the archived ids, replaces a per-Session
-  // stat and also supplies the size and last-write time the page shows.
+  // stat and supplies the size the page shows.
   const index = await sessionDirectoryIndex(
     persistenceSessionsRoot(ctx, config),
     new Set(selected.map((record) => record.header.id)),
@@ -116,8 +235,9 @@ async function handleList(ctx, config) {
   for (const record of selected) {
     const id = record.header.id;
     const entry = index.get(id);
-    // A Session can stay resident in `ctx.sessions` after its durable log was
-    // removed. Such a ghost has nothing this page could act on, so it is skipped.
+    // Skip a ghost with neither a directory nor persisted state. A persisted
+    // Session whose log was already removed is still returned so the client can
+    // hide its pendingDelete row until the queued archive cleanup completes.
     if (entry === undefined && record.persisted !== true) continue;
     const bytes = entry?.bytes ?? 0;
     items.push({
@@ -125,12 +245,7 @@ async function handleList(ctx, config) {
       title: titles.get(id) ?? null,
       cwd: record.header.cwd ?? null,
       createdAt: record.header.createdAt ?? null,
-      updatedAt: entry?.mtime ?? null,
-      parentSession: record.header.parentSession ?? null,
-      live: record.live === true,
-      persisted: record.persisted === true,
       archived: true,
-      pinned: pinned.has(id),
       pendingDelete: pending.has(id),
       bytes,
     });
@@ -153,8 +268,8 @@ export async function sessionDirectoryIndex(root, wanted) {
   if (!(wanted instanceof Set) || wanted.size === 0) return index;
   const add = async (dir, id) => {
     if (index.has(id) || !wanted.has(id)) return;
-    const measured = await measureDirectory(dir);
-    if (measured !== undefined) index.set(id, { dir, ...measured });
+    const bytes = await measureDirectory(dir);
+    if (bytes !== undefined) index.set(id, { dir, bytes });
   };
   const projects = [];
   for (const entry of await listDirectory(root)) {
@@ -174,21 +289,18 @@ export async function sessionDirectoryIndex(root, wanted) {
   return index;
 }
 
-/** Total file bytes and newest write time of one session directory. */
+/** Total file bytes in one session directory. */
 async function measureDirectory(dir) {
   let bytes = 0;
-  let mtime = 0;
   try {
     for (const file of await fs.readdir(dir, { withFileTypes: true })) {
       if (!file.isFile()) continue;
-      const info = await fs.stat(path.join(dir, file.name));
-      bytes += info.size;
-      if (info.mtimeMs > mtime) mtime = info.mtimeMs;
+      bytes += (await fs.stat(path.join(dir, file.name))).size;
     }
   } catch {
     return undefined;
   }
-  return { bytes, mtime };
+  return bytes;
 }
 
 async function listDirectory(dir) {
@@ -240,7 +352,6 @@ async function readArchivedState(ctx, config) {
   const collect = (global) => {
     for (const id of global?.archivedSessionIds ?? []) if (typeof id === 'string') archived.add(id);
     for (const id of global?.pinnedSessionIds ?? []) if (typeof id === 'string') pinned.add(id);
-    return true;
   };
   try {
     const global = ctx.get?.('storageDomain')?.get?.('workspace')?.global?.get?.();
@@ -256,12 +367,12 @@ async function readArchivedState(ctx, config) {
   return { archived, pinned };
 }
 
-async function handleBatch(ids, operation) {
-  const { results } = await handleEach(ids, operation);
-  return { ok: results.every((result) => result.ok), results };
+async function handleDelete(ctx, config, ids) {
+  const tombstones = tombstonePath(ctx, config);
+  return serializeDeleteWork(tombstones, () => performDelete(ctx, config, ids));
 }
 
-async function handleDelete(ctx, config, ids) {
+async function performDelete(ctx, config, ids) {
   const sessionsRoot = persistenceSessionsRoot(ctx, config);
   const projectionDir = path.join(workspaceStorageRoot(ctx, config), 'session_projcache', 'sessions');
   const tombstones = tombstonePath(ctx, config);
@@ -270,46 +381,67 @@ async function handleDelete(ctx, config, ids) {
   let freedBytes = 0;
   const warnings = [];
   const { results } = await handleEach(ids, async (id) => {
-    // This page is the archived-record manager. An unarchived Session is not
-    // this endpoint's to destroy, even when the id is otherwise well formed:
-    // deleting one would erase a conversation the user still has in the list.
-    if (!archived.has(id)) throw fail('not-archived');
     if (sessionIsBusy(ctx, id)) throw fail('session-running');
-    // A Session this process still holds in memory cannot be fully removed here:
-    // the harness keeps the live object and renders its list row from memory, and
-    // it exposes no public unload API (only the AgentHandle's owner can dispose
-    // it). Deleting the log alone is still worth doing — the bytes go now — but
-    // the archive entry has to stay, or the ghost falls back into the
-    // conversation list. The final archive-entry cleanup is queued for the next
-    // start, where no Session holds the id; reconciliation must leave that entry
-    // alone while the Session is still live.
-    if (sessionAttached(ctx, id)) {
-      const directory = await findSessionDirectory(sessionsRoot, id);
-      if (directory !== undefined) {
-        try {
-          freedBytes += await directoryBytes(directory);
-          await removeDirectory(directory);
-        } catch (error) {
-          if (error?.code !== 'storage-busy') throw error;
-          // Still held: leave everything intact (entry included) and retry at start.
-          await addTombstone(tombstones, id);
-          throw fail('delete-queued');
-        }
-      }
-      if (pinned.has(id)) await bestEffort(id, 'unpin', warnings, () => ctx.workspaceRegistry.unpinSession?.(id));
-      await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
-      await bestEffort(id, 'projection-cache', warnings, () => fs.rm(path.join(projectionDir, `${id}.json`), { force: true }));
-      await addTombstone(tombstones, id);
-      throw fail('delete-queued');
-    }
+    const resident = sessionAttached(ctx, id);
     const directory = await findSessionDirectory(sessionsRoot, id);
+    // Record the intent first. From this point until the delete is verified the
+    // id is tombstoned, so the native corpus filter hides it even when the
+    // process still holds a resident Session or a native list refresh runs.
+    let createdTombstone = false;
+    try {
+      createdTombstone = await addTombstone(tombstones, id);
+    } catch (error) {
+      throw fail(error?.code === 'delete-state-unreadable' ? error.code : 'delete-state-write-failed');
+    }
+    // Once a delete has been admitted it is permanent for this process even if
+    // its queue entry is later cleared after verified cleanup. A restore that
+    // arrives after the delete must still be refused.
+    rememberDeletedIds(tombstones, [id]);
+    const undoNewTombstone = async () => {
+      if (!createdTombstone) return;
+      await removeTombstones(tombstones, [id]).catch(() => {});
+      // Only a delete that never started may become visible again. If the
+      // tombstone could not be removed, keep the in-memory memory too.
+      if (!(await readTombstones(tombstones)).includes(id)) knownDeletedFor(tombstones).delete(id);
+    };
+    // Shield the row before touching storage. A resident Session stays hidden
+    // even if the request is interrupted here; a cold row that is still listed
+    // from disk is hidden too until the delete has fully finished.
+    if ((resident || directory !== undefined) && !archived.has(id)) {
+      try {
+        await ctx.workspaceRegistry.archiveSession(id);
+        archived.add(id);
+      } catch (error) {
+        await undoNewTombstone();
+        const code = error?.code ?? errorMessage(error);
+        if (resident) throw fail(String(code).includes('session-active') ? 'session-running' : code);
+        throw fail('delete-failed');
+      }
+    }
     if (directory === undefined) {
       // Nothing durable is left: either an earlier delete already removed the log
       // while this Session stayed resident, or the record never materialized.
+      if (pinned.has(id)) await bestEffort(id, 'unpin', warnings, () => ctx.workspaceRegistry.unpinSession?.(id));
+      if (resident) {
+        // The live Session object cannot be unloaded through a public API. Keep
+        // the archive shield and tombstone for the next start; drop only the
+        // membership and checkpoint that could otherwise return it to a list.
+        await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
+        await bestEffort(id, 'projection-cache', warnings, () => fs.rm(path.join(projectionDir, `${id}.json`), { force: true }));
+        throw fail('delete-queued');
+      }
       // The operation succeeds; the leftover bookkeeping is dropped here too, or
       // the row would sit in the archived group forever with nothing behind it.
-      if (pinned.has(id)) await bestEffort(id, 'unpin', warnings, () => ctx.workspaceRegistry.unpinSession?.(id));
-      await bestEffort(id, 'archive-entry', warnings, () => dropArchiveEntry(ctx, id));
+      // Membership and the projection checkpoint go before the archive shield:
+      // if either fails, the shield and tombstone stay so no stale row returns.
+      await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
+      await bestEffort(id, 'projection-cache', warnings, () => fs.rm(path.join(projectionDir, `${id}.json`), { force: true }));
+      if (warnings.length === 0) {
+        if (archived.has(id)) {
+          await bestEffort(id, 'archive-entry', warnings, () => dropArchiveEntry(ctx, id));
+        }
+        if (warnings.length === 0) await removeTombstones(tombstones, [id]).catch(() => {});
+      }
       return;
     }
     let bytes;
@@ -319,30 +451,51 @@ async function handleDelete(ctx, config, ids) {
     } catch (error) {
       if (error?.code !== 'storage-busy') throw error;
       // Windows keeps a logged-in Session's write handle open until the process
-      // that owns it exits. Queue the removal for the next start instead of
-      // failing the request the user already confirmed — and leave the archive
-      // entry in place so the record stays hidden until it is really gone.
-      await addTombstone(tombstones, id);
+      // that owns it exits. The tombstone and archive shield are already in
+      // place, so the record stays hidden and the next start finishes cleanup.
       throw fail('delete-queued');
     }
     freedBytes += bytes;
     if (pinned.has(id)) await bestEffort(id, 'unpin', warnings, () => ctx.workspaceRegistry.unpinSession?.(id));
-    await addTombstone(tombstones, id);
+    if (resident) {
+      // The Session object still lives in this process; drop its membership and
+      // checkpoint but keep the archive shield until a start without it. The
+      // tombstone written above stays in the queue for the startup drain.
+      await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
+      await bestEffort(id, 'projection-cache', warnings, () => fs.rm(path.join(projectionDir, `${id}.json`), { force: true }));
+      throw fail('delete-queued');
+    }
     // Drop the Workspace membership too. The sidebar groups by workspace record,
     // so a leftover `sessionIds` entry keeps listing a Session whose log no
     // longer exists — which read as "the delete restored my conversation".
     await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
-    // Then the archive entry itself. It is a listing source of its own (the
-    // archived group and "unarchive" both read it), so a leftover entry keeps a
-    // data-less row alive after the log is gone. Membership is dropped first, so
-    // the ghost cannot fall back into the conversation list on the way out.
-    await bestEffort(id, 'archive-entry', warnings, () => dropArchiveEntry(ctx, id));
-    // Projection checkpoints are derived data: a failure must not fail the delete.
+    // Projection checkpoints are derived data: a failure is reported but must
+    // not fail the delete. A warning here keeps the tombstone and archive shield
+    // so the next drain can finish cleanup without exposing the record.
     await bestEffort(id, 'projection-cache', warnings, () => fs.rm(path.join(projectionDir, `${id}.json`), { force: true }));
+    if (warnings.length === 0) {
+      // Only a fully verified cold delete clears the archive shield and leaves
+      // the queue. If clearing the shield fails, keep both the shield and the
+      // tombstone; startup reconciliation will finish the cleanup.
+      if (archived.has(id)) {
+        await bestEffort(id, 'archive-entry', warnings, () => dropArchiveEntry(ctx, id));
+      }
+      if (warnings.length === 0) await removeTombstones(tombstones, [id]).catch(() => {});
+    }
   });
   // Queued deletions are outcomes the user asked for, not failures; remap them
   // before the aggregate verdict, or a fully queued batch reports ok: false.
   const mapped = results.map((entry) => entry.reason === 'delete-queued' ? { id: entry.id, ok: true, pending: true } : entry);
+  // Notify every open Client through DSH's public forwarded event, exactly as a
+  // native Session disposal does. This removes the cached row immediately from
+  // other windows and from every Sidebar mode (show-archived / archived-only),
+  // while the corpus filter above keeps any later refresh or reconnect clean.
+  let stillQueued = new Set();
+  try { stillQueued = new Set(await readTombstones(tombstones)); } catch {}
+  for (const entry of mapped) {
+    if (!entry.ok && !stillQueued.has(entry.id)) continue;
+    try { ctx.emit?.('api-session/removed', entry.id); } catch {}
+  }
   return {
     ok: mapped.every((entry) => entry.ok),
     freedBytes,
@@ -380,17 +533,34 @@ function sessionIsBusy(ctx, id) {
 /**
  * Remove one Session id from every Workspace's ordered membership.
  *
- * `WorkspaceRegistry` has no per-session removal API (session deletion is not a
- * capability it owns), so this updates the live `workspace` domain the registry
- * already has open: the write goes through the same durable chain and the
- * registry's cached view follows it. The shape is checked before writing, so a
- * future domain revision fails here instead of corrupting a record.
+ * Prefer the registry's public `detachSession` so its own entity cache is
+ * updated along with the durable record; this is what keeps the deleted row
+ * out of the next Sidebar baseline/reconnect. A storage-table edit is only a
+ * last-resort fallback for a registry without that method (older DSH or a
+ * minimal test double). The shape is checked before writing, so a future
+ * domain revision fails here instead of corrupting a record.
  */
 async function dropWorkspaceMembership(ctx, id) {
+  const registry = ctx.workspaceRegistry;
+  let touched = 0;
+  if (registry && typeof registry.list === 'function') {
+    let hasDetach = false;
+    for (const workspace of registry.list()) {
+      if (!workspace || typeof workspace.detachSession !== 'function') continue;
+      hasDetach = true;
+      // Call detach on every workspace unconditionally: the public sessionIds
+      // getter is header-filtered, so a stale durable member may not be listed
+      // even though it still needs removal. detachSession is idempotent.
+      await workspace.detachSession(id);
+      touched += 1;
+    }
+    // A registry with the public API is authoritative; do not fall through to
+    // the storage table and bypass its entity cache.
+    if (hasDetach) return touched;
+  }
   const domain = ctx.get?.('storageDomain')?.get?.('workspace');
   const table = domain?.table?.('workspaces');
   if (!table || typeof table.entries !== 'function' || typeof table.update !== 'function') return 0;
-  let touched = 0;
   for (const [key, record] of table.entries()) {
     if (record === null || typeof record !== 'object') continue;
     const sessionIds = record.sessionIds;
@@ -423,17 +593,44 @@ export function sessionAttached(ctx, id) {
 /**
  * Drop an archive entry as part of final cleanup.
  *
- * Called for a cold Session after its log is removed, by the startup drain when
- * no process holds the Session any more, or by reconciliation when the corpus
- * and on-disk directory no longer contain it. It is deliberately not called
- * for a resident Session that is still in `ctx.sessions`: its live list row
- * would become visible as an Ungrouped or ordinary conversation until restart.
+ * Called for a cold Session after its log is removed, or by the queued drain
+ * and residue reconciliation once no live Session should keep the entry.
+ * Callers must not call it for a live Session that still needs the entry as a
+ * shield; this helper itself only unarchives and reports completion.
  *
  * @returns {Promise<boolean>} whether the entry is gone (always true).
  */
 export async function dropArchiveEntry(ctx, id) {
-  await ctx.workspaceRegistry.unarchiveSession(id);
+  beginInternalUnarchive(id);
+  try {
+    await ctx.workspaceRegistry.unarchiveSession(id);
+  } finally {
+    endInternalUnarchive(id);
+  }
   return true;
+}
+
+/**
+ * Explicit restore from the Settings page. A tombstoned id is deleted or
+ * queued for deletion and must not be resurrected; only a real archived
+ * Session the user asked to restore may be unarchived.
+ */
+export async function handleRestore(ctx, config, ids) {
+  const file = tombstonePath(ctx, config);
+  return serializeDeleteWork(file, async () => {
+    let pending;
+    try {
+      pending = new Set(await readTombstonesStrict(file));
+      rememberDeletedIds(file, pending);
+    } catch {
+      pending = new Set(knownDeletedFor(file));
+    }
+    const { results } = await handleEach(ids, async (id) => {
+      if (pending.has(id) || knownDeletedFor(file).has(id)) throw fail('session-deleted');
+      await ctx.workspaceRegistry.unarchiveSession(id);
+    });
+    return { ok: results.every((entry) => entry.ok), results };
+  });
 }
 
 /** Run one cleanup step whose failure must be reported but not fail the delete. */
@@ -464,73 +661,161 @@ async function removeDirectory(directory) {
   throw error;
 }
 
-/** Where deletions that could not run yet are remembered between processes. */
+/** Where unfinished deletion work (log removal or archive cleanup) is queued. */
 function tombstonePath(ctx, config) {
   return path.join(workspaceStorageRoot(ctx, config), 'session-manager', 'pending-deletions.json');
 }
 
+async function readTombstonesStrict(file) {
+  let text;
+  try {
+    text = await fs.readFile(file, 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') return [];
+    throw error;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw fail('delete-state-unreadable');
+  }
+  if (!Array.isArray(parsed)) throw fail('delete-state-unreadable');
+  return parsed.filter((id) => typeof id === 'string' && SAFE_ID.test(id));
+}
+
 export async function readTombstones(file) {
   try {
-    const parsed = JSON.parse(await fs.readFile(file, 'utf8'));
-    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string' && SAFE_ID.test(id)) : [];
+    return await readTombstonesStrict(file);
   } catch {
     return [];
   }
 }
 
-export async function writeTombstones(file, ids) {
-  try {
-    if (ids.length === 0) {
-      await fs.rm(file, { force: true });
-      return;
-    }
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, JSON.stringify(ids, null, 2), 'utf8');
-  } catch {}
+/** Per-file serialization for tombstone read-modify-write updates. */
+const tombstoneLocks = new Map();
+
+function withTombstoneLock(file, operation) {
+  const previous = tombstoneLocks.get(file) ?? Promise.resolve();
+  const run = previous.catch(() => {}).then(operation);
+  const tail = run.catch(() => {});
+  tombstoneLocks.set(file, tail);
+  tail.then(() => {
+    if (tombstoneLocks.get(file) === tail) tombstoneLocks.delete(file);
+  });
+  return run;
 }
 
-async function addTombstone(file, id) {
-  const ids = await readTombstones(file);
-  if (!ids.includes(id)) ids.push(id);
-  await writeTombstones(file, ids);
+/** Write the queue through a temp file + rename so a crash cannot tear it. */
+async function persistTombstones(file, ids) {
+  if (ids.length === 0) {
+    await fs.rm(file, { force: true });
+    return;
+  }
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
+  try {
+    await fs.writeFile(temp, JSON.stringify(ids, null, 2), 'utf8');
+    await fs.rename(temp, file);
+  } catch (error) {
+    try { await fs.rm(temp, { force: true }); } catch {}
+    throw error;
+  }
+}
+
+export async function writeTombstones(file, ids) {
+  const unique = [...new Set((Array.isArray(ids) ? ids : []).filter((id) => typeof id === 'string' && SAFE_ID.test(id)))];
+  return withTombstoneLock(file, () => persistTombstones(file, unique));
 }
 
 /**
- * Retry queued deletions. Runs at activation and on teardown, where the process
- * that held the log handle is gone (or going), so the files are removable.
+ * Add one id ahead of a destructive step. Unlike writeTombstones this throws
+ * when the queue cannot be recorded: a delete must not start when its retry
+ * marker could not be made durable.
+ */
+export async function addTombstone(file, id) {
+  return withTombstoneLock(file, async () => {
+    const ids = await readTombstonesStrict(file);
+    if (ids.includes(id)) {
+      rememberDeletedIds(file, [id]);
+      return false;
+    }
+    ids.push(id);
+    await persistTombstones(file, ids);
+    rememberDeletedIds(file, [id]);
+    return true;
+  });
+}
+
+/**
+ * Remove only the ids a drain actually finished. Re-reading under the lock
+ * preserves ids another request queued while this drain was running.
+ */
+export async function removeTombstones(file, ids) {
+  const done = new Set(ids);
+  return withTombstoneLock(file, async () => {
+    const current = await readTombstonesStrict(file);
+    const next = current.filter((id) => !done.has(id));
+    if (next.length === current.length) return;
+    await persistTombstones(file, next);
+  });
+}
+
+/**
+ * Finish queued deletion work. Runs at activation and teardown and is idempotent:
+ * an id can need a leftover log removed or an archive entry dropped (or both).
  */
 async function drainTombstones(ctx, config) {
   const file = tombstonePath(ctx, config);
-  const ids = await readTombstones(file);
-  if (ids.length === 0) return;
-  const sessionsRoot = persistenceSessionsRoot(ctx, config);
-  const projectionDir = path.join(workspaceStorageRoot(ctx, config), 'session_projcache', 'sessions');
-  const remaining = [];
-  for (const id of ids) {
-    // A cleanup step that fails keeps the id queued, so the next start retries
-    // instead of leaving a membership entry pointing at a removed log.
-    const warnings = [];
+  return serializeDeleteWork(file, async () => {
+    let ids;
     try {
-      const directory = await findSessionDirectory(sessionsRoot, id);
-      if (directory !== undefined) {
-        await fs.rm(directory, { recursive: true, force: true });
-      }
-      // Only after the log is really gone: drop the bookkeeping that hid it.
-      // This drain runs at startup or teardown, when the Session's log handle is
-      // gone; live sessions are kept archived by the request-time sweep instead.
-      await bestEffort(id, 'archive-entry', warnings, () => dropArchiveEntry(ctx, id));
-      try { await ctx.workspaceRegistry.unpinSession?.(id); } catch {}
-      await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
-      await bestEffort(id, 'projection-cache', warnings, () => fs.rm(path.join(projectionDir, `${id}.json`), { force: true }));
+      ids = await readTombstonesStrict(file);
     } catch {
-      warnings.push({ id, step: 'log', reason: 'locked' });
+      return;
     }
-    if (warnings.length === 0) continue;
-    // Leave it queued for the next drain. Re-archiving here would put the entry
-    // back and make the still-deleted row listed and unarchivable again.
-    remaining.push(id);
-  }
-  await writeTombstones(file, remaining);
+    rememberDeletedIds(file, ids);
+    if (ids.length === 0) return;
+    const sessionsRoot = persistenceSessionsRoot(ctx, config);
+    const projectionDir = path.join(workspaceStorageRoot(ctx, config), 'session_projcache', 'sessions');
+    const finished = [];
+    for (const id of ids) {
+      // A cleanup step that fails keeps the id queued, so the next start retries
+      // instead of leaving a membership entry pointing at a removed log.
+      const warnings = [];
+      // Never drop the archive shield while this process still holds the Session
+      // object: it would immediately reappear in the Sidebar (Ungrouped) until
+      // the next start. This matters on a plugin reload/teardown, where the
+      // effect disposer calls drainTombstones while the deleted Session is still
+      // resident. Leave the id queued for the next start instead.
+      if (sessionAttached(ctx, id)) continue;
+      try {
+        const directory = await findSessionDirectory(sessionsRoot, id);
+        if (directory !== undefined) {
+          await fs.rm(directory, { recursive: true, force: true });
+        }
+        // Only after any leftover log is really gone, clear the archive entry,
+        // membership and projection checkpoint that kept the row hidden. Any
+        // warning leaves the id queued (and its shield intact) for the next pass.
+        await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
+        await bestEffort(id, 'projection-cache', warnings, () => fs.rm(path.join(projectionDir, `${id}.json`), { force: true }));
+        if (warnings.length === 0) {
+          await bestEffort(id, 'archive-entry', warnings, () => dropArchiveEntry(ctx, id));
+          if (warnings.length === 0) {
+            try { await ctx.workspaceRegistry.unpinSession?.(id); } catch {}
+          }
+        }
+      } catch {
+        warnings.push({ id, step: 'log', reason: 'locked' });
+      }
+      if (warnings.length === 0) finished.push(id);
+      // Otherwise leave it queued for the next drain. Re-archiving here would put
+      // the entry back and make the still-deleted row listed and unarchivable.
+    }
+    // Remove only what this pass finished: an id queued concurrently by a new
+    // delete must survive this drain's queue update.
+    await removeTombstones(file, finished);
+  });
 }
 
 /**
@@ -549,43 +834,62 @@ async function drainTombstones(ctx, config) {
  * record may be unarchived and exposed in the sidebar.
  */
 async function reconcileArchived(ctx, config) {
-  const { archived } = await readArchivedState(ctx, config);
-  if (archived.size === 0) return;
-  // A failed listing must never be read as "nothing exists": that would unarchive
-  // every record the corpus failed to mention.
-  let corpus;
-  try {
-    const records = await ctx.sessionQuery.listSessions();
-    corpus = new Set(records.map((record) => record.header.id));
-  } catch {
-    return;
-  }
-  // The corpus listing alone cannot settle this: a Session held in the live store
-  // stays listed after its log is deleted, so the corpus keeps reporting it. The
-  // directory on disk is the durable truth, and the deletion queue names ids that
-  // were already deleted by this plugin.
-  const index = await sessionDirectoryIndex(persistenceSessionsRoot(ctx, config), archived);
-  const projectionDir = path.join(workspaceStorageRoot(ctx, config), 'session_projcache', 'sessions');
-  const warnings = [];
-  for (const id of archived) {
-    const live = ctx.get?.('sessions')?.get?.(id) !== undefined
-      || ctx.get?.('agents')?.get?.(id) !== undefined;
-    // Deleting a resident Session removes its log now, but the process still
-    // holds the Session object. Keeping the archive entry is what hides that
-    // live row; unarchiving it here (the old queued branch) moved the deleted
-    // conversation straight into the sidebar's Ungrouped group until restart.
-    if (live) continue;
-    // A queued cold deletion can also still have its log after a failed
-    // remove. It is pending, not residue: keep it hidden until a later drain
-    // succeeds. A just-created Session has no directory until its first
-    // append; only a log that is gone, or a record the corpus dropped, is safe
-    // to reconcile.
-    if (corpus.has(id) && index.has(id)) continue;
-    try { await ctx.workspaceRegistry.unarchiveSession(id); } catch {}
-    try { await ctx.workspaceRegistry.unpinSession?.(id); } catch {}
-    await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
-    await bestEffort(id, 'projection-cache', warnings, () => fs.rm(path.join(projectionDir, `${id}.json`), { force: true }));
-  }
+  const file = tombstonePath(ctx, config);
+  return serializeDeleteWork(file, async () => {
+    const { archived } = await readArchivedState(ctx, config);
+    if (archived.size === 0) return;
+    // A tombstoned id is owned by the deletion drain, not by archive residue
+    // reconciliation. Do not drop its shield here while cleanup (membership,
+    // projection cache) may still be pending; the drain removes the tombstone
+    // only after every step has been verified. An unreadable queue hides all
+    // known deleted ids instead of treating them as ordinary archive residue.
+    let pendingDeletes;
+    try {
+      pendingDeletes = new Set(await readTombstonesStrict(file));
+      rememberDeletedIds(file, pendingDeletes);
+    } catch {
+      pendingDeletes = knownDeletedFor(file);
+    }
+    // A failed listing must never be read as "nothing exists": that would unarchive
+    // every record the corpus failed to mention.
+    let corpus;
+    try {
+      const records = await allSessions(ctx, config);
+      corpus = new Set(records.map((record) => record.header.id));
+    } catch {
+      return;
+    }
+    // The corpus listing alone cannot settle this: a Session held in the live store
+    // stays listed after its log is deleted. The directory on disk is the durable
+    // truth for whether anything remains to be cleaned up.
+    const index = await sessionDirectoryIndex(persistenceSessionsRoot(ctx, config), archived);
+    const projectionDir = path.join(workspaceStorageRoot(ctx, config), 'session_projcache', 'sessions');
+    for (const id of archived) {
+      if (pendingDeletes.has(id)) continue;
+      const live = ctx.get?.('sessions')?.get?.(id) !== undefined
+        || ctx.get?.('agents')?.get?.(id) !== undefined;
+      // Deleting a resident Session removes its log now, but the process still
+      // holds the Session object. Keeping the archive entry is what hides that
+      // live row; unarchiving it here would move the deleted conversation into
+      // the sidebar's Ungrouped group until restart.
+      if (live) continue;
+      // A queued cold deletion can also still have its log after a failed
+      // remove. It is pending, not residue: keep it hidden until a later drain
+      // succeeds. A just-created Session has no directory until its first
+      // append; only a log that is gone, or a record the corpus dropped, is safe
+      // to reconcile.
+      if (corpus.has(id) && index.has(id)) continue;
+      // Use the internal cleanup path: this is residue with nothing live or
+      // durable behind it, not a user restore. Membership and cache are cleared
+      // before the archive entry so the final unarchive cannot expose a stale row.
+      let residueClean = true;
+      try { await dropWorkspaceMembership(ctx, id); } catch { residueClean = false; }
+      try { await fs.rm(path.join(projectionDir, `${id}.json`), { force: true }); } catch { residueClean = false; }
+      if (!residueClean) continue;
+      try { await dropArchiveEntry(ctx, id); } catch { continue; }
+      try { await ctx.workspaceRegistry.unpinSession?.(id); } catch {}
+    }
+  });
 }
 
 export async function handleEach(ids, operation) {
