@@ -1,10 +1,16 @@
 # Changelog
 
+## 1.2.31
+
+### Changed
+
+- **README banner now uses the jsDelivr CDN URL.** Switched the promo image source from `raw.githubusercontent.com` to `https://cdn.jsdelivr.net/gh/xiaobaga281/dsh-archive-sessions@main/assets/promo.png` so the banner loads on both npm and GitHub in networks where the GitHub raw host is unavailable.
+
 ## 1.2.30
 
 ### Changed
 
-- **README banner and contact line.** Added a promo banner at the top of the README together with a Star request and the feedback QQ channel (2121038621). The image uses an absolute GitHub raw URL so it renders on both GitHub and npm.
+- **README banner and contact line.** Added a promo banner at the top of the README together with a Star request and the feedback QQ channel (2121038621). The image uses an absolute URL so it renders on both GitHub and npm.
 
 ## 1.2.29
 
