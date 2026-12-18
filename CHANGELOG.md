@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.33
+
+### Changed
+
+- Re-released the 1.2.32 content as 1.2.33: the npm upload for 1.2.32 was interrupted and left staged by the registry. No functional changes.
+
 ## 1.2.32
 
 ### Changed

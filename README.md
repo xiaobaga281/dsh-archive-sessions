@@ -94,7 +94,7 @@ npm i dsh-archive-sessions
 ```bash
 npm test      # node --test "test/**/*.test.mjs"（无需安装依赖）
 npm run check # 对宿主端和客户端分别执行 node --check
-npm pack      # → dsh-archive-sessions-1.2.32.tgz（以 package/ 为根目录）
+npm pack      # → dsh-archive-sessions-1.2.33.tgz（以 package/ 为根目录）
 ```
 
 打包产物仅包含 `files` 列表中的文件以及 `LICENSE`。
