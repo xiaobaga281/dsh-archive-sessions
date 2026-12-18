@@ -91,11 +91,26 @@ window.__ModuleLoader__.load({
     };
 
     const css = `
-.sm-page { display: flex; flex-direction: column; gap: 14px; padding: 4px 2px 24px; color: var(--dsw-alias-label-primary); }
+/* The page header copies the shipped Models and Agent-preset settings pages
+   (ModelsSection.module.css / AgentPresetSection.module.css): a 16/24 weight-500
+   title, a 14/22 tertiary intro 4px under it, and the title flush to the options
+   column's content origin. The shell already pads that column
+   (SettingsRoot.module.css .options: 0 24px 24px), so the page adds no padding
+   of its own and the title lands on the same pixel as the official pages. Blocks
+   are 24px apart, the same section gap those pages use. */
+.sm-page { display: flex; flex-direction: column; gap: 24px; padding: 0; color: var(--dsw-alias-label-primary); }
+/* The sticky toast dock is a zero-height flex child; without this its flex gap
+   would push the title one gap below the official origin. */
+.sm-page > .sm-feedback-dock { margin-bottom: -24px; }
 .sm-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.sm-title { font-size: 20px; line-height: 1.25; font-weight: 600; letter-spacing: 0; }
-.sm-desc { margin-top: 6px; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 1.5; }
+.sm-title { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; color: var(--dsw-alias-label-primary); }
+.sm-desc { margin-top: 4px; color: var(--dsw-alias-label-tertiary); font-size: 14px; line-height: 22px; }
 .sm-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* The toolbar filters and acts on the table directly under it, so the two read as
+   one group rather than two page blocks: 12px instead of the 24px block gap
+   (close to the official 10px group gap, but the toolbar is a 32px control row,
+   not a caption). */
+.sm-page > .sm-table { margin-top: -12px; }
 /* Replicated from the shipped Input atom (primitives/src/client/Input.module.css):
    32px, 0.5px border-l4, radius-md, bg-layer-1, 14/22 input, business focus border. */
 .sm-search-field { box-sizing: border-box; flex: 1 1 260px; min-width: 180px; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); }
@@ -197,8 +212,12 @@ window.__ModuleLoader__.load({
 .sm-sort-icon { flex: none; width: 12px; height: 12px; color: var(--dsw-alias-label-tertiary); opacity: .38; transition: transform .15s ease, opacity .15s ease, color .15s ease; }
 .sm-sort[data-active='true'] .sm-sort-icon { opacity: .9; color: var(--dsw-alias-label-primary); }
 .sm-sort[data-dir='asc'] .sm-sort-icon { transform: rotate(180deg); }
-/* Replicated from DSH's native list empty state: quiet, centred, caption color. */
-.sm-empty { padding: 28px 16px; text-align: center; color: var(--dsw-alias-label-tertiary); font-size: 13px; line-height: 20px; border-radius: var(--dsw-radius-md); }
+/* Replicated from DSH's native list empty state: quiet, centred, caption color.
+   The hairline above it is the same border-l2 rule the first body row carries,
+   so the header keeps its divider even when the list is empty (and while the
+   last rows collapse, the divider rides down with the message instead of
+   vanishing). */
+.sm-empty { padding: 28px 16px; text-align: center; color: var(--dsw-alias-label-tertiary); font-size: 13px; line-height: 20px; border-top: 0.5px solid var(--dsw-alias-border-l2); border-radius: 0; }
 /* Replicated from the shipped Checkbox atom (Checkbox.module.css): 16px,
    0.5px border-l4, radius-xs, bg-layer-1; checked uses button-primary-fill
    with a foreground check mark, mixed uses a 8x2 dash. */

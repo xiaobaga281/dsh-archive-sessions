@@ -1,6 +1,6 @@
 {
   "name": "dsh-archive-sessions",
-  "version": "1.2.33",
+  "version": "1.2.34",
   "displayName": "会话管理",
   "description": "会话管理：搜索已归档的会话，查看磁盘占用，然后多选恢复或永久删除 / Session Manager for DeepSeek Harness: search archived sessions, inspect disk usage, then restore or permanently delete them with multi-select.",
   "type": "module",
@@ -29,7 +29,9 @@
     "prepublishOnly": "npm run check && npm test"
   },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
     "client": {
       "platform": "web",
       "inject": [
