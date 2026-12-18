@@ -4,7 +4,7 @@
 >
 > 项目地址：[github.com/xiaobaga281/dsh-archive-sessions](https://github.com/xiaobaga281/dsh-archive-sessions)
 
-![会话管理宣传图](https://cdn.jsdelivr.net/gh/xiaobaga281/dsh-archive-sessions@main/assets/promo.png)
+![会话管理宣传图](https://gcore.jsdelivr.net/gh/xiaobaga281/dsh-archive-sessions@main/assets/promo.png)
 
 **会话管理** —— 在设置里搜索已归档的会话，查看磁盘占用，然后多选恢复或永久删除。
 
@@ -94,7 +94,7 @@ npm i dsh-archive-sessions
 ```bash
 npm test      # node --test "test/**/*.test.mjs"（无需安装依赖）
 npm run check # 对宿主端和客户端分别执行 node --check
-npm pack      # → dsh-archive-sessions-1.2.31.tgz（以 package/ 为根目录）
+npm pack      # → dsh-archive-sessions-1.2.32.tgz（以 package/ 为根目录）
 ```
 
 打包产物仅包含 `files` 列表中的文件以及 `LICENSE`。

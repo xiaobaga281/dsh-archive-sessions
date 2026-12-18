@@ -1,10 +1,16 @@
 # Changelog
 
+## 1.2.32
+
+### Changed
+
+- **README banner now uses the Gcore jsDelivr host.** Switched the promo image URL to `https://gcore.jsdelivr.net/gh/xiaobaga281/dsh-archive-sessions@main/assets/promo.png`, which loads reliably on both npm and GitHub in networks where `raw.githubusercontent.com` and the default jsDelivr edge are unavailable.
+
 ## 1.2.31
 
 ### Changed
 
-- **README banner now uses the jsDelivr CDN URL.** Switched the promo image source from `raw.githubusercontent.com` to `https://cdn.jsdelivr.net/gh/xiaobaga281/dsh-archive-sessions@main/assets/promo.png` so the banner loads on both npm and GitHub in networks where the GitHub raw host is unavailable.
+- **README banner now uses a jsDelivr CDN URL** so the image does not depend on the GitHub raw host.
 
 ## 1.2.30
 
