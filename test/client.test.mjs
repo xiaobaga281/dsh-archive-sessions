@@ -104,9 +104,9 @@ test('delete result markup has one status line, optional details, and no stale n
 
 test('the Settings page forgets a deleted session through an injected callback, not an out-of-scope ctx', async () => {
   const source = await fs.readFile(new URL('client.js', root), 'utf8');
-  assert.match(source, /function SessionManagerPage\(\{ t, localeId, refreshSessions, forgetRemovedSession, feedback \}\)/, 'the page receives the removal callback as a prop');
+  assert.match(source, /function SessionManagerPage\(\{ t, localeId, refreshSessions, forgetRemovedSession, feedback, deleteMotionPreference \}\)/, 'the page receives the removal callback as a prop');
   assert.match(source, /const forgetRemovedSession = \(id\) => \{[\s\S]{0,220}?ctx\.sessions\.handleSessionRemoved\?\.\(id\)/, 'the plugin scope wraps the public client-side removal API');
-  assert.match(source, /inject: \(\) => \(\{ t, localeId, refreshSessions, forgetRemovedSession, feedback \}\)/, 'the slot injection passes the callback');
+  assert.match(source, /inject: \(\) => \(\{ t, localeId, refreshSessions, forgetRemovedSession, feedback, deleteMotionPreference \}\)/, 'the slot injection passes the callback');
   const page = source.slice(source.indexOf('function SessionManagerPage('), source.indexOf('function createDeletePrompt'));
   assert.doesNotMatch(page, /\bctx\./, 'the settings page itself must not reference the plugin apply closure ctx');
   assert.match(source, /if \(route === 'delete' && removed\.size > 0\) \{\s*for \(const id of removed\) forgetRemovedSession\(id\);/, 'every confirmed delete clears the local client cache immediately');

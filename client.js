@@ -7,8 +7,93 @@ window.__ModuleLoader__.load({
     const NS = 'dsh-archive-sessions';
     const SECTION_ID = 'session-manager';
 
+    const DELETE_MOTIONS = Object.freeze(['stardust', 'shred']);
+    const DELETE_MOTION_URL = '/session-manager/delete-animation';
+
+    function createDeleteMotionPreference() {
+      const listeners = new Set();
+      let current = { value: 'stardust', status: 'loading' };
+      let sequence = 0;
+
+      function publish(next) {
+        current = next;
+        for (const listener of listeners) listener();
+      }
+      return {
+        getSnapshot: () => current,
+        subscribe(listener) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        async load() {
+          if (current.status === 'saving') return;
+          const request = ++sequence;
+          try {
+            const result = await getJson(DELETE_MOTION_URL);
+            if (request !== sequence) return;
+            publish({ value: DELETE_MOTIONS.includes(result.motion) ? result.motion : 'stardust', status: 'ready' });
+          } catch {
+            if (request !== sequence) return;
+            publish({ value: current.value, status: 'load-error' });
+          }
+        },
+        async set(value) {
+          if (!DELETE_MOTIONS.includes(value) || current.status === 'loading' || current.status === 'saving' ||
+              current.status === 'load-error' || value === current.value) return;
+          const request = ++sequence;
+          publish({ value: current.value, status: 'saving' });
+          try {
+            const result = await postBody(DELETE_MOTION_URL, { motion: value });
+            if (request !== sequence) return;
+            if (result.ok !== true || result.motion !== value) throw new Error('delete-motion-not-saved');
+            publish({ value, status: 'ready' });
+          } catch {
+            if (request === sequence) publish({ value: current.value, status: 'save-error' });
+          }
+        },
+      };
+    }
+
+    function DeleteMotionSettings({ preference, t }) {
+      const { value, status } = React.useSyncExternalStore(preference.subscribe, preference.getSnapshot);
+      React.useEffect(() => { void preference.load(); }, [preference]);
+      const disabled = status === 'saving' || status === 'loading' || status === 'load-error';
+      return h('div', { className: 'sm-delete-motion' },
+        h('fieldset', { className: 'sm-motion-field', disabled },
+          h('legend', { className: 'sm-motion-title' }, t('deleteMotionTitle')),
+          h('div', { className: 'sm-motion-options' },
+            ...DELETE_MOTIONS.map((choice) => h('label', { className: 'sm-motion-choice', key: choice },
+              h('input', {
+                type: 'radio', name: 'dsh-archive-sessions-delete-motion', value: choice,
+                checked: value === choice, onChange: () => { void preference.set(choice); },
+              }),
+              t(choice === 'shred' ? 'deleteMotionShred' : 'deleteMotionStardust'),
+            )),
+          ),
+        ),
+        h('div', { className: 'sm-motion-caption' }, t('deleteMotionScope')),
+        status === 'load-error'
+          ? h('div', { className: 'sm-motion-status', role: 'status' },
+              t('deleteMotionLoadError'), ' ',
+              h('button', { type: 'button', className: 'sm-btn sm-btn-outline', onClick: () => { void preference.load(); } }, t('refresh')))
+          : status === 'save-error'
+            ? h('div', { className: 'sm-motion-status', role: 'status' }, t('deleteMotionSaveError'))
+            : status === 'saving'
+              ? h('div', { className: 'sm-status', role: 'status' }, t('deleteMotionSaving'))
+              : null,
+      );
+    }
+
     const dicts = {
       zh: {
+        deleteMotionTitle: '删除动效',
+        deleteMotionStardust: '星尘轻散',
+        deleteMotionShred: '柔切',
+        deleteMotionScope: '仅用于「设置 → 会话管理」的归档列表。',
+        deleteMotionLoadError: '未能读取动效设置。',
+        deleteMotionSaveError: '未能保存动效，仍使用原选项。',
+        deleteMotionSaving: '正在保存…',
+        archiveListLocation: '归档会话在「设置 → 会话管理」中查看、恢复和删除。',
         nav: '会话管理',
         desc: '搜索已归档的会话，恢复或永久删除。',
         refresh: '刷新',
@@ -34,7 +119,7 @@ window.__ModuleLoader__.load({
         noMatch: '没有匹配的记录',
         loading: '加载中…',
         loadFailed: '加载失败：',
-        busy: '处理中…',
+        invalidList: '归档列表响应无效。',
         summary: '成功 {ok} 项，失败 {fail} 项',
         freed: '，释放 {size}',
         warningsLine: '{n} 处清理未完成（不影响删除结果）：',
@@ -49,6 +134,14 @@ window.__ModuleLoader__.load({
         reasonInvalid: '无效的会话 ID',
       },
       en: {
+        deleteMotionTitle: 'Delete animation',
+        deleteMotionStardust: 'Stardust Drift',
+        deleteMotionShred: 'Soft Shred',
+        deleteMotionScope: 'Applies only to the archive list in Settings → Session Manager.',
+        deleteMotionLoadError: 'Could not read the animation setting.',
+        deleteMotionSaveError: 'Could not save the animation. The previous choice is still active.',
+        deleteMotionSaving: 'Saving…',
+        archiveListLocation: 'View, restore, or delete archived sessions in Settings → Session Manager.',
         nav: 'Session Manager',
         desc: 'Search archived sessions, then restore or permanently delete them.',
         refresh: 'Refresh',
@@ -74,7 +167,7 @@ window.__ModuleLoader__.load({
         noMatch: 'No matching records',
         loading: 'Loading…',
         loadFailed: 'Failed to load: ',
-        busy: 'Working…',
+        invalidList: 'The archive list response is invalid.',
         summary: '{ok} succeeded, {fail} failed',
         freed: ', freed {size}',
         warningsLine: '{n} cleanup step(s) did not finish (the deletion still stands):',
@@ -125,7 +218,15 @@ window.__ModuleLoader__.load({
 /* Replicated from the shipped Button atom, size sm (Button.module.css):
    28px, 12/18, padding 0 10px, radius-sm, ghost/outline/primary fills. */
 .sm-btn { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; padding: 0 10px; border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; white-space: nowrap; }
-.sm-btn:disabled { cursor: not-allowed; opacity: 0.4; }
+      .sm-delete-motion { color: var(--dsw-alias-label-primary); }
+      .sm-motion-field { border: 0; margin: 0; padding: 0; min-width: 0; }
+      .sm-motion-title { padding: 0; font-size: 14px; font-weight: 500; line-height: 22px; }
+      .sm-motion-options { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 9px; }
+      .sm-motion-choice { display: inline-flex; align-items: center; gap: 6px; min-height: 25px; font-size: 13px; }
+      .sm-motion-choice input { margin: 0; accent-color: var(--dsw-alias-button-primary-fill); }
+      .sm-motion-caption { margin-top: 6px; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
+      .sm-motion-status { margin-top: 8px; color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 18px; }
+      .sm-btn:disabled { cursor: not-allowed; opacity: 0.4; }
 @media (hover: hover) {
   .sm-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
   .sm-btn:not(.sm-btn-outline):active:not(:disabled) { background: var(--dsw-alias-interactive-bg-active); }
@@ -137,9 +238,11 @@ window.__ModuleLoader__.load({
 .sm-btn-danger:not(:disabled) { color: var(--dsw-alias-state-error-primary); }
 .sm-btn-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; }
 .sm-btn-icon svg { width: 13px; height: 13px; }
+.sm-page [data-sm-refresh] .sm-btn-icon svg { transform-origin: center; transform-box: view-box; }
 .sm-btn:focus-visible, .sm-sort:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; }
 .sm-status { min-height: 18px; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }
 .sm-status-error { color: var(--dsw-alias-state-error-primary); }
+.sm-refresh-announcement { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Short-lived feedback styled like the shipped Toast: same gap, padding, dark
    surface and tinted icon. Every outcome auto-dismisses after the hold; failed
    rows remain in the table. */
@@ -245,7 +348,7 @@ window.__ModuleLoader__.load({
       return body;
     }
 
-    async function postJson(routePath, payload) {
+    async function postBody(routePath, payload) {
       const response = await fetch(apiUrl(routePath), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -254,6 +357,11 @@ window.__ModuleLoader__.load({
       });
       const body = await response.json().catch(() => null);
       if (!response.ok || !body) throw new Error(body?.error ?? `HTTP ${response.status}`);
+      return body;
+    }
+
+    async function postJson(routePath, payload) {
+      const body = await postBody(routePath, payload);
       // A per-id outcome list is the only shape this page can report; anything
       // else means the request failed before it reached the ids, and reading it
       // as "0 succeeded, 0 failed" would show a failed call as a clean no-op.
@@ -302,12 +410,68 @@ window.__ModuleLoader__.load({
         path('M13.5 2.5L2.5 13.5'));
     }
 
+    // Match the nine cubics and closing line of the stock arrow. Matching path
+    // commands lets Chromium interpolate the actual strokes, not swap two icons.
+    function refreshStem(x1, y1, x2, y2) {
+      const point = (t) => [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t].map(n => n.toFixed(3)).join(' ');
+      let d = 'M' + point(0);
+      for (let i = 0; i < 9; i++) d += 'C' + [1 / 3, 2 / 3, 1].map(f => point((i + f) / 9)).join(' ');
+      return d + 'L' + point(1);
+    }
+
+    function startRefreshMotion(svg) {
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+      const animations = [];
+      let active = true;
+      const turnMs = 520;
+      const turn = !reduced && svg?.animate
+        ? svg.animate([{ transform: 'rotate(0turn)' }, { transform: 'rotate(1turn)' }],
+          { duration: turnMs, iterations: Infinity })
+        : null;
+      if (turn) animations.push(turn);
+      function cancel() {
+        active = false;
+        for (const animation of animations) animation.cancel();
+      }
+      async function finish(ok) {
+        try {
+          if (turn && active) {
+            // Stop at the next neutral angle, even on a cache-fast response.
+            turn.effect.updateTiming({ iterations: Math.floor((turn.currentTime ?? 0) / turnMs) + 1 });
+            await turn.finished;
+          }
+          if (!active || !svg?.animate) return;
+          const mark = ok
+            ? [refreshStem(13.4, 4.7, 6.6, 11.5), 'M6.6 11.5L6.6 11.5L2.8 7.7']
+            : [refreshStem(8, 2.6, 8, 9.6), 'M8 12.6L8 12.8L8 13.0'];
+          await Promise.all(Array.from(svg.querySelectorAll('path'), (path, i) => {
+            const arrow = `path("${path.getAttribute('d')}")`;
+            const result = `path("${mark[i]}")`;
+            const frames = reduced ? [{ d: result }, { d: result }] : [
+              { d: arrow, offset: 0, easing: 'ease-in-out' },
+              { d: result, offset: 0.24 },
+              { d: result, offset: 0.73, easing: 'ease-in-out' },
+              { d: arrow, offset: 1 },
+            ];
+            const animation = path.animate(frames, { duration: reduced ? 460 : 780 });
+            animations.push(animation);
+            return animation.finished;
+          }));
+        } catch (error) {
+          if (active && error?.name !== 'AbortError') console.warn('dsh-archive-sessions: refresh feedback', error);
+        } finally {
+          cancel();
+        }
+      }
+      return { finish, cancel };
+    }
+
     /** DSH's shipped refresh-outline artwork. */
     function RefreshIcon({ size = 13 }) {
       const path = (d) => h('path', { d, stroke: 'currentColor', vectorEffect: 'non-scaling-stroke' });
       return h('svg', { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', strokeWidth: 1, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
         path('M14.5001 8C14.5 9.28552 14.1188 10.5422 13.4045 11.611C12.6903 12.6799 11.6752 13.5129 10.4875 14.0049C9.29982 14.4968 7.99295 14.6255 6.73212 14.3747C5.4713 14.124 4.31314 13.505 3.4041 12.596C2.49514 11.687 1.87614 10.5288 1.62537 9.26798C1.37459 8.00716 1.50331 6.70028 1.99525 5.51261C2.48719 4.32494 3.32025 3.30981 4.3891 2.59557C5.45795 1.88134 6.71458 1.50008 8.0001 1.5C9.9001 1.5 11.7001 2.3 13.0001 3.6L14.5001 5.1'),
-        path('M14.4999 1.5V5.1H10.8999'));
+        path('M14.4999 1.5L14.4999 5.1L10.8999 5.1'));
     }
 
     // "星尘轻散": the selected rows dissolve into the pixels that were already
@@ -1319,14 +1483,391 @@ window.__ModuleLoader__.load({
         raf = requestAnimationFrame(frame);
       });
     }
+    // Rounded cross-cut exit. This renderer receives only confirmed, visible
+    // removals; it does not know how to delete, refresh, or mutate session data.
+    const SHRED = { hold: 360, feed: 1560, settle: 470, moveFrom: 260, move: 430, stride: 2360, linger: 540, close: 370 };
+    const rgbMix = (a, b, p) => a.slice(0, 3).map((v, i) => Math.round(v + (b[i] - v) * p));
+    const rgbString = (a) => 'rgb(' + a.slice(0, 3).join(',') + ')';
+
+    function shredFeed(time, duration) {
+      const t = starClamp01(time / duration);
+      const ramp = 0.087;
+      if (t < ramp) {
+        const u = t / ramp;
+        return ramp * (u ** 3 - 0.5 * u ** 4) / (1 - ramp);
+      }
+      if (t > 1 - ramp) return 1 - shredFeed(duration - time, duration);
+      return (t - ramp / 2) / (1 - ramp);
+    }
+
+    // Clip and slit both use this rounded rectangle. s is arc length from
+    // the upper right tangent; the arc and straight rail meet tangentially.
+    function shredContour(box, radius, s) {
+      const { right, top, bottom } = box;
+      const upper = top + radius;
+      const lower = bottom - radius;
+      const line = lower - upper;
+      const corner = Math.PI * radius / 2;
+      if (s < -corner || (radius === 0 && s < 0)) return [right - radius + s + corner, top, 0, -1];
+      if (s > line + corner || (radius === 0 && s > line)) return [right - radius - (s - line - corner), bottom, 0, 1];
+      if (s >= 0 && s <= line) return [right, upper + s, 1, 0];
+      const start = s < 0;
+      const a = (start ? s : s - line) / radius;
+      const nx = Math.cos(a);
+      const ny = Math.sin(a);
+      return [right - radius + nx * radius, (start ? upper : lower) + ny * radius, nx, ny];
+    }
+
+    function shredContourPosition(box, radius, y) {
+      const top = box.top + radius;
+      const bottom = box.bottom - radius;
+      if (radius > 0 && y < top) return radius * Math.asin(Math.max(-1, (y - top) / radius));
+      if (radius > 0 && y > bottom) return bottom - top + radius * Math.asin(Math.min(1, (y - bottom) / radius));
+      return Math.max(0, Math.min(bottom - top, y - top));
+    }
+
+    function shredLip(g, box, r, begin, end, offset, width, color) {
+      if (end <= begin) return;
+      const length = end - begin;
+      const steps = Math.max(16, Math.ceil(length * 1.6));
+      const feather = Math.min(10, length * 0.29);
+      const lower = [];
+      g.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const span = length * i / steps;
+        const [x, y, nx, ny] = shredContour(box, r, begin + span);
+        const taper = starSmoothstep(0, feather, Math.min(span, length - span));
+        const half = width * taper;
+        const dx = offset * taper;
+        const px = x + nx * (dx + half);
+        const py = y + ny * (dx + half);
+        if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+        lower.push([x + nx * (dx - half), y + ny * (dx - half)]);
+      }
+      for (let i = lower.length - 1; i >= 0; i--) g.lineTo(...lower[i]);
+      g.closePath();
+      // Feather both tips into the existing stroke. Along a convex corner
+      // the chord projection follows its order, so this also softens the arc.
+      const [ax, ay] = shredContour(box, r, begin);
+      const [bx, by] = shredContour(box, r, end);
+      const tone = g.createLinearGradient(ax, ay, bx, by);
+      for (const [position, alpha] of [[0, 0], [0.07, 0.13], [0.16, 0.68], [0.24, 1], [0.76, 1], [0.84, 0.68], [0.93, 0.13], [1, 0]]) {
+        tone.addColorStop(position, 'rgba(' + color.slice(0, 3).join(',') + ',' + alpha + ')');
+      }
+      g.fillStyle = tone;
+      g.fill();
+    }
+
+    function shredChips(row, clip, palette) {
+      const seed = starRng(0xf2a910 + row.order * 119);
+      const chips = [];
+      const laneCount = Math.max(6, Math.min(11, Math.round(row.height / 5)));
+      const advance = Math.max(56, Math.round(row.width / 18));
+      for (let lane = 0; lane < laneCount; lane++) {
+        const phase = lane * 31 % advance;
+        const y = (lane + 0.5) / laneCount * row.height;
+        for (let n = 0; phase + n * advance < row.width; n++) {
+          if ((lane * 3 + n * 2 + row.order) % 7 !== 1 && (lane * 3 + n * 2 + row.order) % 7 !== 4) continue;
+          const travelled = Math.max(0, Math.min(row.width, phase + n * advance + seed() * 9));
+          const at = Math.min(1, (travelled + 8 + seed() * 7) / row.width);
+          // Invert the same feed curve that drives the actual DOM row.
+          let lo = 0;
+          let hi = SHRED.feed;
+          for (let i = 0; i < 13; i++) {
+            const mid = (lo + hi) / 2;
+            if (shredFeed(mid, SHRED.feed) < at) lo = mid; else hi = mid;
+          }
+          const x = Math.max(0, Math.min((clip?.width ?? row.width) - 1, Math.floor(row.width - travelled - 6)));
+          const py = Math.max(0, Math.min((clip?.height ?? row.height) - 1, Math.floor(y)));
+          const i = (py * (clip?.width ?? 0) + x) * 4;
+          const ink = clip?.pixels?.subarray(i, i + 3);
+          const tint = ink?.length === 3 ? rgbMix(palette, Array.from(ink), 0.24) : palette;
+          chips.push({
+            at: (lo + hi) / 2 + 26,
+            y,
+            width: 2.8 + seed() * 1.8,
+            length: 8.5 + seed() * 5.8,
+            velocity: [18, 39, 67, 94][(lane + n * 3) % 4] + seed() * 5,
+            fall: 16 + seed() * 17,
+            sway: (seed() - 0.5) * 10.5,
+            turn: (seed() - 0.5) * 21,
+            shadow: 52 + seed() * 27 - y * 0.15,
+            color: rgbMix(tint, row.background, 0.08 + seed() * 0.37),
+          });
+        }
+      }
+      return chips;
+    }
+
+    function paintShredChips(g, row, time, right, cutRate) {
+      if (time < 0 || time > (SHRED.feed * cutRate + 450)) return;
+      for (const chip of row.chips) {
+        const age = (time - chip.at * cutRate) / 1000;
+        if (age <= 0 || age > 0.44) continue;
+        const fall = chip.fall * age + 335 * age * age;
+        const alpha = starSmoothstep(0, 0.038, age) * (1 - starSmoothstep(chip.shadow - 8, chip.shadow + 7, fall));
+        if (alpha <= 0) continue;
+        const x = right + 2.8 + chip.velocity * (1 - Math.exp(-age * 3.4)) / 3.4;
+        const y = row.cutTop + chip.y + fall;
+        const angle = 0.12 + chip.sway * age + 0.83 * starSmoothstep(0.04, 0.3, age);
+        const roll = Math.cos(chip.turn * age);
+        const length = chip.length * (0.18 + 0.82 * starSmoothstep(0, 0.049, age));
+        const width = chip.width * (0.18 + 0.82 * Math.abs(roll));
+        const grey = Math.round(chip.color.reduce((a, b) => a + b, 0) / 3);
+        const color = roll < 0 ? rgbMix([grey, grey, grey], row.background, 0.44) : chip.color;
+        g.save();
+        g.translate(x, y);
+        g.rotate(angle);
+        g.globalAlpha = alpha;
+        g.fillStyle = rgbString(color);
+        g.beginPath();
+        g.moveTo(-length / 2, -width * 0.51);
+        g.lineTo(length * 0.48, -width * 0.44);
+        g.lineTo(length * 0.49, width * 0.47);
+        g.lineTo(-length * 0.47, width * 0.49);
+        g.closePath();
+        g.fill();
+        g.restore();
+      }
+    }
+
+    function runShredExit(table, ids, signal) {
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+      if (!table?.isConnected || !ids.length || signal?.aborted || reduced?.matches) return Promise.resolve();
+      if (document.hidden) return Promise.resolve();
+      const bounds = table.getBoundingClientRect();
+      const head = table.querySelector('.sm-row-head');
+      const nodes = Array.from(table.querySelectorAll('.sm-row-body'));
+      const wanted = new Set(ids);
+      if (bounds.width <= 0 || bounds.height <= 0 || !head) return Promise.resolve();
+      const theme = getComputedStyle(table);
+      const appBackground = starResolveBackground(table);
+      const isLight = appBackground[0] * 0.2126 + appBackground[1] * 0.7152 + appBackground[2] * 0.0722 > 145;
+      const palette = isLight ? [100, 105, 114] : [148, 152, 163];
+      const cssRadius = parseFloat(theme.borderBottomRightRadius) || 0;
+      const rows = nodes.flatMap((node, order) => {
+        if (!wanted.has(node.dataset.sessionId)) return [];
+        const rect = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        if (rect.height <= 0 || rect.width <= 0) return [];
+        return [{ node, order, rect, startTop: rect.top, width: rect.width, height: rect.height, cutTop: rect.top,
+          progress: 0, inline: node.style.cssText,
+          paddingTop: parseFloat(style.paddingTop) || 0, paddingBottom: parseFloat(style.paddingBottom) || 0,
+          borderTop: parseFloat(style.borderTopWidth) || 0, background: starComposite(starColor(style.backgroundColor), appBackground) }];
+      });
+      if (!rows.length) return Promise.resolve();
+      let viewTop = Math.max(bounds.top, 0);
+      let viewBottom = window.innerHeight;
+      let viewRight = window.innerWidth;
+      let viewLeft = Math.max(0, bounds.left);
+      for (let node = table.parentElement; node && node !== document.body; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (!/^(auto|scroll|hidden|clip)$/.test(style.overflowX) && !/^(auto|scroll|hidden|clip)$/.test(style.overflowY)) continue;
+        const rect = node.getBoundingClientRect();
+        if (/^(auto|scroll|hidden|clip)$/.test(style.overflowY)) {
+          viewTop = Math.max(viewTop, rect.top);
+          viewBottom = Math.min(viewBottom, rect.bottom);
+        }
+        if (/^(auto|scroll|hidden|clip)$/.test(style.overflowX)) {
+          viewRight = Math.min(viewRight, rect.right);
+          viewLeft = Math.max(viewLeft, rect.left);
+        }
+      }
+      if (viewBottom <= viewTop || viewRight <= Math.max(viewLeft, bounds.right - 9)) return Promise.resolve();
+      // Long or scrolled lists must never hold the UI busy for dozens of
+      // seconds. Animate an ordered visible prefix; remaining confirmed rows
+      // collapse with the final beat. Off-screen operations stay off-screen.
+      const features = rows.filter((row) => row.rect.bottom > viewTop && row.rect.top < viewBottom).slice(0, 6);
+      if (!features.length) return Promise.resolve();
+      const animatedSet = new Set(features);
+      const remainder = rows.filter((row) => !animatedSet.has(row));
+      const rate = Math.min(1, 6500 / (SHRED.hold + SHRED.stride * (features.length - 1) + SHRED.feed + SHRED.linger + SHRED.close));
+      features.forEach((row, i) => {
+        row.at = (SHRED.hold + i * SHRED.stride) * rate;
+        row.collapseAt = row.at + (SHRED.feed + 30) * rate;
+        const clip = starCaptureRow(row.node, row.rect.left, row.rect.top, Math.ceil(row.width), Math.ceil(row.height), row.background);
+        row.chips = shredChips(row, clip, palette);
+      });
+      const last = features[features.length - 1];
+      const lastFeedEnd = last.at + SHRED.feed * rate;
+      const end = lastFeedEnd + (SHRED.linger + SHRED.close) * rate;
+      const reserve = rows.length === nodes.length ? table.querySelector('.sm-exit-reserve') : null;
+      const message = reserve?.firstElementChild;
+      const reserveInline = reserve?.style.cssText;
+      const messageInline = message?.style.cssText;
+      const reserveHeight = message?.getBoundingClientRect().height || 0;
+      const bodyHeight = Math.max(1, bounds.bottom - head.getBoundingClientRect().bottom - (parseFloat(theme.borderBottomWidth) || 0));
+
+      const overlay = document.createElement('canvas');
+      const left = Math.max(viewLeft, Math.floor(bounds.right - cssRadius - 10));
+      const top = Math.floor(viewTop);
+      const width = Math.ceil(Math.min(bounds.right + 54, viewRight) - left);
+      const height = Math.ceil(Math.min(bounds.bottom + 120, viewBottom) - top);
+      if (width <= 0 || height <= 0) return Promise.resolve();
+      const pixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
+      overlay.setAttribute('aria-hidden', 'true');
+      overlay.dataset.archiveDeleteOverlay = 'shred';
+      overlay.width = Math.ceil(width * pixelRatio);
+      overlay.height = Math.ceil(height * pixelRatio);
+      overlay.style.cssText = 'position:fixed;left:' + left + 'px;top:' + top + 'px;width:' + width + 'px;height:' + height + 'px;pointer-events:none;z-index:2147483000;';
+      const g = overlay.getContext('2d');
+      if (!g) return Promise.resolve();
+      g.setTransform(pixelRatio, 0, 0, pixelRatio, -left * pixelRatio, -top * pixelRatio);
+      document.body.appendChild(overlay);
+
+      return new Promise((resolve) => {
+        let raf;
+        let timer;
+        let previous;
+        let elapsed = 0;
+        let done = false;
+        let resizeObserver;
+        let contentObserver;
+        const reducedChanged = () => { if (reduced?.matches) abort(); };
+        const visibility = () => { if (document.hidden) abort(); };
+        function abort() { finish(true); }
+        function restore() {
+          for (const row of rows) row.node.style.cssText = row.inline;
+          if (reserve) reserve.style.cssText = reserveInline;
+          if (message) message.style.cssText = messageInline;
+        }
+        function finish(aborted) {
+          if (done) return;
+          done = true;
+          cancelAnimationFrame(raf);
+          clearTimeout(timer);
+          resizeObserver?.disconnect();
+          contentObserver?.disconnect();
+          signal?.removeEventListener('abort', abort);
+          reduced?.removeEventListener?.('change', reducedChanged);
+          document.removeEventListener('visibilitychange', visibility);
+          window.removeEventListener('resize', abort);
+          window.removeEventListener('pagehide', abort);
+          window.removeEventListener('scroll', abort, true);
+          overlay.remove();
+          if (aborted) restore();
+          resolve();
+          if (!aborted) setTimeout(() => { if (rows.some((row) => row.node.isConnected)) restore(); }, 500);
+        }
+
+        const collapseBefore = (order) => rows.reduce((sum, row) => sum + (row.order < order ? row.height * row.progress : 0), 0);
+        function collapse(row, progress) {
+          if (progress === row.progress) return;
+          row.progress = progress;
+          const keep = 1 - progress;
+          const style = row.node.style;
+          style.boxSizing = 'border-box';
+          style.overflow = 'hidden';
+          style.minHeight = '0';
+          style.height = (row.height * keep).toFixed(3) + 'px';
+          style.paddingTop = (row.paddingTop * keep).toFixed(3) + 'px';
+          style.paddingBottom = (row.paddingBottom * keep).toFixed(3) + 'px';
+          style.borderTopWidth = (row.borderTop * keep).toFixed(3) + 'px';
+          style.visibility = 'hidden';
+          style.pointerEvents = 'none';
+        }
+
+        function draw(time) {
+          // Calculate geometry without reading layout each frame. Only selected
+          // rows translate; normal flow moves other rows vertically on collapse.
+          for (const row of features) {
+            if (time < row.at) continue;
+            const feed = shredFeed(time - row.at, SHRED.feed * rate);
+            const progress = starSmoothstep(row.collapseAt, row.collapseAt + SHRED.settle * rate, time);
+            if (row.progress === 0) {
+              const translation = 'translate3d(' + ((row.width + 2) * feed).toFixed(3) + 'px,0,0)';
+              if (row.node.style.transform !== translation) row.node.style.transform = translation;
+              row.node.style.pointerEvents = 'none';
+            }
+            if (progress > 0) collapse(row, progress);
+          }
+          if (time >= last.collapseAt) {
+            const together = starSmoothstep(last.collapseAt, last.collapseAt + SHRED.settle * rate, time);
+            for (const row of remainder) collapse(row, together);
+          }
+          const removedHeight = rows.reduce((sum, row) => sum + row.height * row.progress, 0);
+          const emptyProgress = Math.min(1, removedHeight / bodyHeight);
+          const addedHeight = reserveHeight * emptyProgress;
+          if (reserve && message) {
+            reserve.style.height = addedHeight.toFixed(3) + 'px';
+            message.style.top = (-bodyHeight * (1 - emptyProgress)).toFixed(3) + 'px';
+            message.style.opacity = String(starSmoothstep(0.68, 0.98, emptyProgress));
+          }
+          let rowIndex = 0;
+          while (rowIndex + 1 < features.length && time >= features[rowIndex + 1].at) rowIndex++;
+          const row = features[rowIndex];
+          const next = features[rowIndex + 1];
+          const rowY = row.startTop - collapseBefore(row.order) + row.height / 2;
+          const nextY = next ? next.startTop - collapseBefore(next.order) + next.height / 2 : rowY;
+          const moveAt = row.at + (SHRED.feed + SHRED.moveFrom) * rate;
+          const travelling = next ? starSmoothstep(moveAt, moveAt + SHRED.move * rate, time) : 0;
+          const center = rowY + (nextY - rowY) * travelling;
+          const open = starSmoothstep(40 * rate, (SHRED.hold + 15) * rate, time) *
+            (1 - starSmoothstep(lastFeedEnd + SHRED.linger * rate, end, time)) *
+            (1 - 0.24 * Math.sin(Math.PI * travelling));
+          const liveBox = { left: bounds.left, right: bounds.right - 0.32, top: bounds.top, bottom: bounds.bottom - removedHeight + addedHeight - 0.32 };
+          const r = Math.max(0, Math.min(cssRadius, (liveBox.bottom - liveBox.top) / 2, bounds.width / 2));
+          g.clearRect(left, top, width, height);
+          g.save();
+          g.beginPath();
+          g.rect(bounds.right, top, width, height);
+          g.clip();
+          for (const fed of features) {
+            if (time < fed.at) break;
+            if (fed.cutTop === fed.startTop && fed.order !== features[0].order) fed.cutTop = fed.startTop - collapseBefore(fed.order);
+            paintShredChips(g, fed, time - fed.at, bounds.right, rate);
+          }
+          g.restore();
+          if (open <= 0.001) return;
+          const s = shredContourPosition(liveBox, r, center);
+          const half = Math.max(5, row.height * 0.43) * open;
+          const borderTone = starComposite(starColor(theme.borderRightColor), appBackground);
+          const inside = rgbMix(borderTone, isLight ? [79, 81, 86] : [17, 19, 23], 0.52 * open);
+          const softEdge = rgbMix(borderTone, isLight ? [103, 105, 112] : [122, 126, 135], open * (0.25 + 0.07 * Math.sin(Math.PI * travelling)));
+          shredLip(g, liveBox, r, s - half, s + half, -1.34 * open, 1.65 * open, inside);
+          shredLip(g, liveBox, r, s - half * 0.92, s + half * 0.92, -2.45 * open, 0.29 * open, softEdge);
+        }
+
+        function frame(now) {
+          if (done) return;
+          if (signal?.aborted || !table.isConnected || rows.some((row) => !row.node.isConnected)) return abort();
+          if (previous !== undefined) elapsed += Math.min(64, Math.max(0, now - previous));
+          previous = now;
+          try { draw(Math.min(end, elapsed)); } catch { return abort(); }
+          if (elapsed >= end) finish(false);
+          else raf = requestAnimationFrame(frame);
+        }
+
+        signal?.addEventListener('abort', abort, { once: true });
+        reduced?.addEventListener?.('change', reducedChanged);
+        document.addEventListener('visibilitychange', visibility);
+        window.addEventListener('resize', abort);
+        window.addEventListener('pagehide', abort);
+        window.addEventListener('scroll', abort, { capture: true, passive: true });
+        if (typeof ResizeObserver !== 'undefined') {
+          resizeObserver = new ResizeObserver(() => {
+            const live = table.getBoundingClientRect();
+            if (Math.abs(live.width - bounds.width) > 0.75 ||
+                Math.abs(live.top - bounds.top) > 0.75 || Math.abs(live.left - bounds.left) > 0.75) abort();
+          });
+          resizeObserver.observe(table);
+        }
+        if (typeof MutationObserver !== 'undefined') {
+          contentObserver = new MutationObserver(abort);
+          contentObserver.observe(table, { childList: true, subtree: true, characterData: true });
+        }
+        timer = setTimeout(abort, end + 1200);
+        raf = requestAnimationFrame(frame);
+      });
+    }
+
     function num(value) {
       return typeof value === 'number' && Number.isFinite(value) ? value : 0;
     }
 
     /**
      * Last list result and the chosen sort, kept across mounts of the settings
-     * section. Re-entering the page paints this immediately and refreshes in the
-     * background, so the archived list never flashes an empty frame first.
+     * section. Reopening shows cached rows while the toolbar refreshes them.
      */
     const listCache = { items: [], at: 0 };
     const viewState = { sort: { key: 'created', dir: 'desc' } };
@@ -1601,9 +2142,9 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function SessionManagerPage({ t, localeId, refreshSessions, forgetRemovedSession, feedback }) {
+    function SessionManagerPage({ t, localeId, refreshSessions, forgetRemovedSession, feedback, deleteMotionPreference }) {
       const [items, setItems] = React.useState(() => listCache.items);
-      const [loading, setLoading] = React.useState(listCache.at === 0);
+      const [loading, setLoading] = React.useState(true);
       const [loaded, setLoaded] = React.useState(listCache.at > 0);
       const [loadError, setLoadError] = React.useState(null);
       const [query, setQuery] = React.useState('');
@@ -1616,6 +2157,11 @@ window.__ModuleLoader__.load({
       const tableRef = React.useRef(null);
       const aliveRef = React.useRef(true);
       const actionRef = React.useRef(null);
+      const exitRef = React.useRef(null);
+      const refreshSeq = React.useRef(0);
+      const refreshButtonRef = React.useRef(null);
+      const refreshMotion = React.useRef(null);
+      const [refreshFeedback, setRefreshFeedback] = React.useState(false);
 
       React.useEffect(() => {
         viewState.sort = sort;
@@ -1623,18 +2169,35 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         aliveRef.current = true;
-        return () => { aliveRef.current = false; };
-      }, []);
+        void deleteMotionPreference.load();
+        return () => {
+          aliveRef.current = false;
+          refreshSeq.current++;
+          refreshMotion.current?.cancel();
+          refreshMotion.current = null;
+          exitRef.current?.abort();
+        };
+      }, [deleteMotionPreference]);
 
       const refresh = React.useCallback(async (options = {}) => {
-        // A silent refresh repaints from data already on screen, so returning to
-        // this page never shows an empty frame before the response lands.
         const silent = options.silent === true;
+        if (!aliveRef.current || (options.button && refreshMotion.current)) return;
+        const request = ++refreshSeq.current;
+        const current = () => aliveRef.current && refreshSeq.current === request;
+        // A newer background refresh wins; a superseded request cannot show a
+        // stale result or write to the cache after the settings page unmounts.
+        refreshMotion.current?.cancel();
+        const motion = options.button ? startRefreshMotion(options.button.querySelector('svg')) : null;
+        refreshMotion.current = motion;
+        setRefreshFeedback(Boolean(motion));
+        let ok = false;
         if (!silent) setLoading(true);
         setLoadError(null);
         try {
           const body = await getJson('/session-manager/list');
-          const next = Array.isArray(body.items) ? body.items : [];
+          if (!current()) return;
+          if (!Array.isArray(body.items)) throw new Error(t('invalidList'));
+          const next = body.items;
           listCache.items = next;
           listCache.at = Date.now();
           setItems(next);
@@ -1644,15 +2207,27 @@ window.__ModuleLoader__.load({
             const kept = new Set([...prev].filter((id) => alive.has(id)));
             return kept.size === prev.size ? prev : kept;
           });
+          ok = true;
         } catch (error) {
-          setLoadError(String(error?.message ?? error));
+          if (current()) setLoadError(String(error?.message ?? error));
         } finally {
-          setLoading(false);
+          if (current()) {
+            setLoading(false);
+            // Publish the data/error immediately. Only the button's visual
+            // feedback waits for the full turn and the result glyph to finish.
+            if (motion) void motion.finish(ok).finally(() => {
+              if (!current()) return;
+              refreshMotion.current = null;
+              setRefreshFeedback(false);
+            });
+          }
         }
-      }, []);
+      }, [t]);
 
       React.useEffect(() => {
-        refresh({ silent: listCache.at > 0 });
+        // The toolbar is already mounted. Reuse its normal feedback even
+        // when cached rows are available for a subsequent entry.
+        void refresh({ button: refreshButtonRef.current });
       }, [refresh]);
 
       const visible = React.useMemo(() => {
@@ -1765,7 +2340,17 @@ window.__ModuleLoader__.load({
                 .filter((id) => id !== null && removed.has(id));
               if (shown.length > 0) {
                 try {
-                  await runStardustExit(tableRef.current, shown);
+                  if (deleteMotionPreference.getSnapshot().value === 'shred') {
+                    const controller = new AbortController();
+                    exitRef.current = controller;
+                    try {
+                      await runShredExit(tableRef.current, shown, controller.signal);
+                    } finally {
+                      if (exitRef.current === controller) exitRef.current = null;
+                    }
+                  } else {
+                    await runStardustExit(tableRef.current, shown);
+                  }
                 } catch (error) {
                   console.warn('dsh-archive-sessions: exit animation skipped', error);
                 }
@@ -1799,7 +2384,7 @@ window.__ModuleLoader__.load({
             if (aliveRef.current) setBusy(false);
           }
         },
-        [busy, feedback, refresh, refreshSessions, forgetRemovedSession, t],
+        [busy, feedback, refresh, refreshSessions, forgetRemovedSession, t, deleteMotionPreference],
       );
 
       const selectionNote = hiddenSelected > 0
@@ -1863,8 +2448,11 @@ window.__ModuleLoader__.load({
           {
             type: 'button',
             className: 'sm-btn sm-btn-outline',
-            disabled: loading || busy,
-            onClick: () => refresh(),
+            'data-sm-refresh': true,
+            ref: refreshButtonRef,
+            'aria-busy': loading,
+            disabled: loading || busy || refreshFeedback,
+            onClick: (event) => refresh({ button: event.currentTarget }),
           },
           h('span', { className: 'sm-btn-icon', 'aria-hidden': 'true' }, h(RefreshIcon)),
           t('refresh'),
@@ -1999,6 +2587,7 @@ window.__ModuleLoader__.load({
           role: 'table',
           'aria-label': t('nav'),
           'aria-rowcount': String(sorted.length),
+          'aria-busy': busy || loading,
         },
         headerRow,
         ...content,
@@ -2018,12 +2607,6 @@ window.__ModuleLoader__.load({
           ? table([h('div', { className: 'sm-empty' }, emptyText)])
           : table([...rows, emptyReserve]);
 
-      const statusLine = !ready && loading
-        ? h('span', { className: 'sm-status' }, t('loading'))
-        : busy
-          ? h('span', { className: 'sm-status' }, t('busy'))
-          : null;
-
       return h(
         'div',
         { className: 'sm-page' },
@@ -2037,9 +2620,9 @@ window.__ModuleLoader__.load({
             h('div', { className: 'sm-title' }, t('nav')),
             h('div', { className: 'sm-desc' }, t('desc')),
           ),
-          statusLine,
         ),
-        loadError ? h('div', { className: 'sm-status sm-status-error' }, `${t('loadFailed')}${loadError}`) : null,
+        h('span', { className: 'sm-refresh-announcement', role: 'status' }, loading ? t('loading') : ''),
+        loadError ? h('div', { className: 'sm-status sm-status-error', role: 'status' }, `${t('loadFailed')}${loadError}`) : null,
         toolbar,
         confirmBar,
         body,
@@ -2166,14 +2749,28 @@ window.__ModuleLoader__.load({
           id: 'dsh-archive-sessions.feedback-toast',
           order: 90,
         }, () => h(FeedbackToast, { feedback, placement: 'frame' }))), 'dsh-archive-sessions: feedback toast');
+        // A package-level config suppresses the host's bundle projection of
+        // settings.section. Its row has a separate policy: give that host
+        // component detail a non-navigation note, not a copied archive list.
+        const deleteMotionPreference = createDeleteMotionPreference();
+        ctx.effect(() => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+          name: 'plugins.bundle.config',
+          key: PLUGIN_ID,
+        }, () => h(DeleteMotionSettings, { preference: deleteMotionPreference, t }))), 'dsh-archive-sessions: bundle preferences');
+        ctx.effect(() => ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
+          name: 'plugins.row.config',
+          key: PLUGIN_ID + '#' + SECTION_ID,
+        }, ({ view } = {}) => view === 'page'
+          ? h('div', { className: 'sm-motion-caption' }, t('archiveListLocation'))
+          : null)), 'dsh-archive-sessions: component detail');
         ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
           id: SECTION_ID,
           order: 50,
           label: () => t('nav'),
           locale: NS,
-          inject: () => ({ t, localeId, refreshSessions, forgetRemovedSession, feedback }),
-        }, () => h(SessionManagerPage, { t, localeId, refreshSessions, forgetRemovedSession, feedback }))), 'dsh-archive-sessions: settings section');
+          inject: () => ({ t, localeId, refreshSessions, forgetRemovedSession, feedback, deleteMotionPreference }),
+        }, () => h(SessionManagerPage, { t, localeId, refreshSessions, forgetRemovedSession, feedback, deleteMotionPreference }))), 'dsh-archive-sessions: settings section');
         // Registered beside the page and disposed with it: a nav row without its
         // own glyph is exactly the state this exists to avoid. The shell matches
         // by section id and renders this instead of its default glyph.

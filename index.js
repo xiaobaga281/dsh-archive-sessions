@@ -1,9 +1,8 @@
 /**
  * dsh-archive-sessions Host half.
  *
- * Registers exact JSON routes on the host webServer that the plugin's Client
- * page fetches: the archived-session listing (title, size, workspace, flags),
- * restore, and permanent deletion.
+ * Registers exact JSON routes for the archive list, restore, permanent
+ * deletion, and the saved delete-animation preference.
  *
  * Delete is a capability the shipped harness deliberately leaves absent (see
  * @deepseek-ai/dsh-workspace "Removal never deletes data"). This half removes
@@ -163,13 +162,66 @@ export function apply(ctx, config) {
   });
 }
 
+
+const DELETE_MOTIONS = new Set(['stardust', 'shred']);
+
+function deleteMotionPath(ctx, config) {
+  return path.join(workspaceStorageRoot(ctx, config), 'session-manager', 'delete-animation.json');
+}
+
+async function readDeleteMotion(file) {
+  let text;
+  try {
+    text = await fs.readFile(file, 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') return 'stardust';
+    throw error;
+  }
+  try {
+    const saved = JSON.parse(text);
+    return DELETE_MOTIONS.has(saved?.motion) ? saved.motion : 'stardust';
+  } catch {
+    return 'stardust';
+  }
+}
+
+async function saveDeleteMotion(file, motion) {
+  const dir = path.dirname(file);
+  await fs.mkdir(dir, { recursive: true });
+  const temp = file + '.' + process.pid + '.' + Date.now() + '.' + Math.random().toString(36).slice(2) + '.tmp';
+  try {
+    await fs.writeFile(temp, JSON.stringify({ motion }) + '\n', { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    await fs.rename(temp, file);
+  } catch (error) {
+    try { await fs.rm(temp, { force: true }); } catch {}
+    throw error;
+  }
+}
+
+async function routeDeleteMotion(ctx, config, request) {
+  const file = deleteMotionPath(ctx, config);
+  if (request.method === 'GET') return { payload: { ok: true, motion: await readDeleteMotion(file) } };
+  let body;
+  try {
+    body = await readJsonBody(request, 1024);
+  } catch {
+    return { status: 400, payload: { ok: false, error: 'invalid-delete-animation' } };
+  }
+  if (!body || typeof body !== 'object' || Object.keys(body).length !== 1 || !DELETE_MOTIONS.has(body.motion)) {
+    return { status: 400, payload: { ok: false, error: 'invalid-delete-animation' } };
+  }
+  await saveDeleteMotion(file, body.motion);
+  return { payload: { ok: true, motion: body.motion } };
+}
+
 function mountRoutes(ctx, config) {
   const endpoints = [
     { method: 'GET', path: '/session-manager/list', run: () => handleList(ctx, config) },
+    { method: ['GET', 'POST'], path: '/session-manager/delete-animation', raw: (request) => routeDeleteMotion(ctx, config, request) },
     { method: 'POST', path: '/session-manager/restore', run: (ids) => handleRestore(ctx, config, ids) },
     { method: 'POST', path: '/session-manager/delete', run: (ids) => handleDelete(ctx, config, ids) },
   ];
-  const disposers = endpoints.map(({ method, path: routePath, run }) =>
+  const disposers = endpoints.map(({ method, path: routePath, run, raw }) =>
     ctx.webServer.register({
       kind: 'exact',
       path: routePath,
@@ -178,15 +230,21 @@ function mountRoutes(ctx, config) {
         // WebServer has already run the Host/Origin fence and credential
         // verification. These administrative routes are for the local owner
         // only: an authenticated API Peer must not list or destroy archives.
-        if (peer?.principal.kind !== 'owner') {
+        if (peer?.principal?.kind !== 'owner') {
           sendJson(response, 403, { ok: false, error: 'forbidden' });
           return;
         }
-        if (request.method !== method) {
-          sendJson(response, 405, { ok: false, error: 'method-not-allowed' }, { allow: method });
+        const allowed = Array.isArray(method) ? method : [method];
+        if (!allowed.includes(request.method)) {
+          sendJson(response, 405, { ok: false, error: 'method-not-allowed' }, { allow: allowed.join(', ') });
           return;
         }
         try {
+          if (raw) {
+            const { status = 200, payload } = await raw(request);
+            sendJson(response, status, payload);
+            return;
+          }
           const ids = method === 'GET' ? [] : await readIds(request);
           sendJson(response, 200, await run(ids));
         } catch (error) {
@@ -973,16 +1031,20 @@ function dshHome() {
   return path.join(os.homedir(), '.dsh');
 }
 
-async function readIds(request) {
+async function readJsonBody(request, maxBytes = MAX_BODY_BYTES) {
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw new Error('request-body-too-large');
+    if (size > maxBytes) throw new Error('request-body-too-large');
     chunks.push(chunk);
   }
-  if (chunks.length === 0) return [];
-  const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  if (chunks.length === 0) return null;
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+async function readIds(request) {
+  const parsed = await readJsonBody(request);
   return Array.isArray(parsed?.ids) ? parsed.ids : [];
 }
 

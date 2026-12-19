@@ -201,6 +201,7 @@ test('registered routes declare required authentication', async () => {
   const { routes } = await fixture();
   assert.deepEqual([...routes.keys()].sort(), [
     '/session-manager/delete',
+    '/session-manager/delete-animation',
     '/session-manager/list',
     '/session-manager/restore',
   ]);
@@ -762,4 +763,26 @@ test('an unreadable tombstone queue fails closed: known deleted ids stay hidden 
   assert.equal(restored.status, 200);
   assert.deepEqual(restored.body.results, [{ id: 'session-a', ok: false, reason: 'session-deleted' }]);
   assert.deepEqual(fx.state.archivedSessionIds, ['session-a']);
+});
+
+test('the animation preference is owner-only, validated, and persisted independently of sessions', async () => {
+  const fx = await fixture();
+  const route = fx.routes.get('/session-manager/delete-animation');
+  const file = path.join(fx.storageRoot, 'session-manager', 'delete-animation.json');
+  assert.deepEqual((await invoke(route, owner)).body, { ok: true, motion: 'stardust' });
+  await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+  assert.equal((await invoke(route, { principal: { kind: 'api' } }, 'POST', { motion: 'shred' })).status, 403);
+  assert.equal((await invoke(route, owner, 'PUT', { motion: 'shred' })).status, 405);
+  for (const body of [{ motion: 'wrong' }, { motion: 'shred', ids: ['session-a'] }, null, ['shred'], { motion: 'x'.repeat(1100) }]) {
+    assert.equal((await invoke(route, owner, 'POST', body)).status, 400);
+  }
+  assert.deepEqual((await invoke(route, owner, 'POST', { motion: 'shred' })).body, { ok: true, motion: 'shred' });
+  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), { motion: 'shred' });
+  assert.deepEqual((await invoke(route, owner)).body, { ok: true, motion: 'shred' });
+  assert.equal((await invoke(route, owner, 'POST', { motion: 'stardust' })).status, 200);
+  assert.deepEqual((await invoke(route, owner)).body, { ok: true, motion: 'stardust' });
+  await fs.writeFile(file, '[broken preference');
+  assert.deepEqual((await invoke(route, owner)).body, { ok: true, motion: 'stardust' });
+  assert.deepEqual(fx.calls.detach, []);
+  assert.deepEqual(fx.calls.unarchive, []);
 });
