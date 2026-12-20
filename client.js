@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
     const NS = 'dsh-archive-sessions';
     const SECTION_ID = 'session-manager';
 
-    const DELETE_MOTIONS = Object.freeze(['stardust', 'shred']);
+    const DELETE_MOTIONS = Object.freeze(['stardust', 'shred', 'none']);
     const DELETE_MOTION_URL = '/session-manager/delete-animation';
 
     function createDeleteMotionPreference() {
@@ -67,7 +67,7 @@ window.__ModuleLoader__.load({
                 type: 'radio', name: 'dsh-archive-sessions-delete-motion', value: choice,
                 checked: value === choice, onChange: () => { void preference.set(choice); },
               }),
-              t(choice === 'shred' ? 'deleteMotionShred' : 'deleteMotionStardust'),
+              t(choice === 'shred' ? 'deleteMotionShred' : choice === 'none' ? 'deleteMotionNone' : 'deleteMotionStardust'),
             )),
           ),
         ),
@@ -89,6 +89,7 @@ window.__ModuleLoader__.load({
         deleteMotionTitle: '删除动效',
         deleteMotionStardust: '星尘轻散',
         deleteMotionShred: '柔切',
+        deleteMotionNone: '无',
         deleteMotionScope: '仅用于「设置 → 会话管理」的归档列表。',
         deleteMotionLoadError: '未能读取动效设置。',
         deleteMotionSaveError: '未能保存动效，仍使用原选项。',
@@ -137,6 +138,7 @@ window.__ModuleLoader__.load({
         deleteMotionTitle: 'Delete animation',
         deleteMotionStardust: 'Stardust Drift',
         deleteMotionShred: 'Soft Shred',
+        deleteMotionNone: 'None',
         deleteMotionScope: 'Applies only to the archive list in Settings → Session Manager.',
         deleteMotionLoadError: 'Could not read the animation setting.',
         deleteMotionSaveError: 'Could not save the animation. The previous choice is still active.',
@@ -264,14 +266,19 @@ window.__ModuleLoader__.load({
 .sm-feedback-toast[data-tone='error'] .sm-feedback-icon { color: var(--dsw-alias-state-error-primary); }
 @keyframes sm-feedback-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes sm-feedback-out { to { opacity: 0; } }
+/* A Toast dismissed by a newer action or replacement leaves the same way it
+   arrived instead of vanishing between frames: a short ease-in fade back up,
+   matching the shipped menu dismiss curve. */
+.sm-feedback-toast[data-state='leaving'] { animation: sm-feedback-leave .16s ease-in forwards; }
+@keyframes sm-feedback-leave { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { .sm-feedback-toast { animation: none; } }
 /* Mirrors the shipped Modal used by the Workspace delete dialog: same box,
    header, description rhythm and footer buttons, so both dialogs read as one
    family. Only the copy differs. */
 .sm-modal-root { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center; padding: max(24px, var(--dsh-frame-overlay-top, 24px)) 24px; pointer-events: auto; }
 .sm-modal-mask { position: absolute; inset: var(--dsh-frame-chrome-top, 0px) 0 0; backdrop-filter: var(--dsw-mask-blur); }
-.sm-modal-mask::after { content: ''; position: absolute; inset: 0; background: var(--dsw-alias-bg-mask-1); animation: sm-modal-enter var(--ds-transition-duration, .16s) var(--ds-ease-in-out, ease); }
-.sm-modal { position: relative; z-index: 1; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; width: min(380px, 100%); padding: 0 0 24px; border: 0; border-radius: var(--dsw-radius-panel, 12px); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); box-shadow: var(--dsw-elevation-prominent); overflow: hidden; animation: sm-modal-enter var(--ds-transition-duration, .16s) var(--ds-ease-in-out, ease); }
+.sm-modal-mask::after { content: ''; position: absolute; inset: 0; background: var(--dsw-alias-bg-mask-1); animation: sm-modal-enter var(--ds-transition-duration, .2s) var(--ds-ease-in-out, ease); }
+.sm-modal { position: relative; z-index: 1; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; width: min(380px, 100%); padding: 0 0 24px; border: 0; border-radius: var(--dsw-radius-panel, 12px); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); box-shadow: var(--dsw-elevation-prominent); overflow: hidden; animation: sm-modal-enter var(--ds-transition-duration, .2s) var(--ds-ease-in-out, ease); }
 .sm-modal:focus { outline: none; }
 .sm-modal-content { display: flex; flex-direction: column; width: 100%; }
 .sm-modal-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 22px 24px 12px; }
@@ -288,6 +295,12 @@ window.__ModuleLoader__.load({
 .sm-modal-btn-outline:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .sm-modal-btn-danger:not(:disabled) { color: var(--dsw-alias-state-error-primary); }
 @keyframes sm-modal-enter { from { opacity: 0 } to { opacity: 1 } }
+/* Mirrors the entrance: while the dialog fades out (shipped Modal duration and
+   curve) the layer stops taking input. Reduced motion unmounts it at once. */
+.sm-modal-root[data-state='closing'] { pointer-events: none; }
+.sm-modal-root[data-state='closing'] .sm-modal-mask::after,
+.sm-modal-root[data-state='closing'] .sm-modal { animation-name: sm-modal-exit; animation-fill-mode: forwards; }
+@keyframes sm-modal-exit { from { opacity: 1 } to { opacity: 0 } }
 @media (prefers-reduced-motion: reduce) { .sm-modal, .sm-modal-mask::after { animation: none; } }
 /* Replicated from DSH's native settings cards (GeneralSection / ModelsSection):
    .card { border: 0.5px solid var(--dsw-alias-settings-card-stroke);
@@ -295,6 +308,11 @@ window.__ModuleLoader__.load({
    Inside, rows follow the native settings list: 0.5px border-l2 hairlines and
    13/20 text, with the native interactive surface on hover and selection. */
 .sm-table { border: 0.5px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l4)); border-radius: var(--dsw-radius-xl) !important; background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2)); overflow: hidden; }
+/* The list fades in once when it first mounts (after the first read or from
+   the cached paint); later row edits inside the mounted table keep the
+   delete exit as their only motion. */
+.sm-table { animation: sm-table-in .16s ease-out; }
+@keyframes sm-table-in { from { opacity: 0 } to { opacity: 1 } }
 .sm-row { display: grid; grid-template-columns: 24px minmax(0, 2fr) minmax(0, 1.55fr) minmax(112px, max-content) minmax(72px, max-content); align-items: center; gap: 10px; padding: 10px 8px; border-top: 0.5px solid var(--dsw-alias-border-l2); font-size: 13px; line-height: 20px; }
 .sm-row-head { border-top: 0; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; border-radius: 0; padding-top: 4px; padding-bottom: 6px; }
 .sm-row-body { background: transparent; color: var(--dsw-alias-label-primary); }
@@ -327,12 +345,17 @@ window.__ModuleLoader__.load({
 .sm-checkbox { appearance: none; -webkit-appearance: none; box-sizing: border-box; display: grid; place-items: center; flex: none; width: 16px; height: 16px; margin: 0; padding: 0; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: var(--dsw-radius-xs); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary-foreground); cursor: pointer; transition: background-color .12s ease, border-color .12s ease, opacity .12s ease; }
 .sm-checkbox:hover:not(:disabled) { border-color: var(--dsw-alias-label-tertiary); }
 .sm-checkbox:checked, .sm-checkbox:indeterminate { background: var(--dsw-alias-button-primary-fill); border-color: var(--dsw-alias-button-primary-fill); }
-.sm-checkbox::after { content: ''; display: none; }
-.sm-checkbox:checked::after { display: block; width: 8px; height: 4px; border-left: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: translateY(-1px) rotate(-45deg); }
-.sm-checkbox:indeterminate::after { display: block; width: 8px; height: 2px; border: 0; border-radius: 1px; background: currentColor; transform: none; }
+/* The tick and the dash share one grid cell and only change opacity/scale, so
+   both checking and unchecking animate with the same .12s beat as the box
+   color above instead of popping between frames. */
+.sm-checkbox::before, .sm-checkbox::after { content: ''; grid-area: 1 / 1; opacity: 0; scale: .6; transition: opacity .12s ease, scale .12s ease; pointer-events: none; }
+.sm-checkbox::before { width: 8px; height: 2px; border-radius: 1px; background: currentColor; }
+.sm-checkbox::after { width: 8px; height: 4px; border-left: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: translateY(-1px) rotate(-45deg); }
+.sm-checkbox:checked:not(:indeterminate)::after, .sm-checkbox:indeterminate::before { opacity: 1; scale: 1; }
 .sm-checkbox:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
 .sm-checkbox:disabled { opacity: 0.5; cursor: default; }
-@media (forced-colors: active) { .sm-checkbox { appearance: auto; } .sm-checkbox::after { display: none !important; } }
+@media (forced-colors: active) { .sm-checkbox { appearance: auto; } .sm-checkbox::before, .sm-checkbox::after { display: none !important; } }
+@media (prefers-reduced-motion: reduce) { .sm-checkbox, .sm-checkbox::before, .sm-checkbox::after, .sm-sort-icon { transition: none; } .sm-table { animation: none; } }
 `;
 
     function apiUrl(routePath) {
@@ -1173,10 +1196,11 @@ window.__ModuleLoader__.load({
      * the particles and row collapse finish, or immediately for reduced
      * motion, a hidden page, or a missing table. It never mutates the items:
      * the caller removes the ids from its list when the promise settles.
+     * An aborted signal stops the exit and restores the rows it touched.
      */
-    function runStardustExit(table, ids) {
+    function runStardustExit(table, ids, signal) {
       return new Promise((resolve) => {
-        if (!table || !table.isConnected || ids.length === 0) {
+        if (!table || !table.isConnected || ids.length === 0 || signal?.aborted) {
           resolve();
           return;
         }
@@ -1313,6 +1337,7 @@ window.__ModuleLoader__.load({
         let fallback = 0;
         let elapsed = 0;
         let lastTimestamp = 0;
+        let safety = 0;
         let layoutObserver = null;
         let resizeObserver = null;
 
@@ -1325,6 +1350,14 @@ window.__ModuleLoader__.load({
           if (reserveMessage) reserveMessage.style.cssText = reserveMessageSavedStyle;
         }
 
+        // A delete that fails after the exit has already played still gets its
+        // rows back: the caller aborts the signal once the response is known.
+        function onLateAbort() {
+          if (safety) clearTimeout(safety);
+          safety = 0;
+          restoreRows();
+        }
+
         function finish(restore) {
           if (finished) return;
           finished = true;
@@ -1335,11 +1368,13 @@ window.__ModuleLoader__.load({
           window.removeEventListener('pagehide', onAbort);
           window.removeEventListener('scroll', onScroll, { capture: true });
           document.removeEventListener('visibilitychange', onVisibility);
+          signal?.removeEventListener('abort', onAbort);
           if (layoutObserver) layoutObserver.disconnect();
           if (resizeObserver) resizeObserver.disconnect();
           if (canvas.parentNode) canvas.remove();
           try { renderer.dispose(); } catch (error) {}
           if (restore) restoreRows();
+          else signal?.addEventListener('abort', onLateAbort, { once: true });
           // On success the row is already collapsed to zero height with its
           // children hidden. The caller removes it from React state right
           // after this promise settles, so there is no visible flash back.
@@ -1347,11 +1382,13 @@ window.__ModuleLoader__.load({
           if (!restore) {
             // Safety net if the caller cannot unmount the rows: put them back
             // rather than leave an invisible zero-height row in the table.
-            setTimeout(() => {
+            // The wait leaves room for a delete request whose response lands
+            // after the exit has already played.
+            safety = setTimeout(() => {
               for (const row of rows) {
                 if (row.node.isConnected) { restoreRows(); break; }
               }
-            }, 500);
+            }, 3000);
           }
         }
 
@@ -1458,6 +1495,7 @@ window.__ModuleLoader__.load({
         window.addEventListener('pagehide', onAbort);
         window.addEventListener('scroll', onScroll, { capture: true, passive: true });
         document.addEventListener('visibilitychange', onVisibility);
+        signal?.addEventListener('abort', onAbort, { once: true });
         // A fixed overlay is pinned to the rows' viewport position. Instead of
         // reading every row's bounding rect on every animation frame (which
         // forces a synchronous layout), watch for the changes that can move a
@@ -1721,6 +1759,7 @@ window.__ModuleLoader__.load({
         let previous;
         let elapsed = 0;
         let done = false;
+        let safety;
         let resizeObserver;
         let contentObserver;
         const reducedChanged = () => { if (reduced?.matches) abort(); };
@@ -1730,6 +1769,12 @@ window.__ModuleLoader__.load({
           for (const row of rows) row.node.style.cssText = row.inline;
           if (reserve) reserve.style.cssText = reserveInline;
           if (message) message.style.cssText = messageInline;
+        }
+        // A delete that fails after the exit has already played still gets its
+        // rows back: the caller aborts the signal once the response is known.
+        function lateAbort() {
+          clearTimeout(safety);
+          restore();
         }
         function finish(aborted) {
           if (done) return;
@@ -1746,8 +1791,9 @@ window.__ModuleLoader__.load({
           window.removeEventListener('scroll', abort, true);
           overlay.remove();
           if (aborted) restore();
+          else signal?.addEventListener('abort', lateAbort, { once: true });
           resolve();
-          if (!aborted) setTimeout(() => { if (rows.some((row) => row.node.isConnected)) restore(); }, 500);
+          if (!aborted) safety = setTimeout(() => { if (rows.some((row) => row.node.isConnected)) restore(); }, 3000);
         }
 
         const collapseBefore = (order) => rows.reduce((sum, row) => sum + (row.order < order ? row.height * row.progress : 0), 0);
@@ -1921,20 +1967,67 @@ window.__ModuleLoader__.load({
       };
     }
 
+    // DSH's theme defines --ds-transition-duration as .2s; the exit timer matches
+    // the CSS fade so the dialog never unmounts before the fade completes.
+    const MODAL_EXIT_MS = 200;
+
+    function prefersReducedMotion() {
+      try {
+        return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+      } catch {
+        return false;
+      }
+    }
+
+    /**
+     * Keeps a dialog in the tree for its fade-out before unmounting it, so the
+     * box leaves the same way it arrived. Reduced motion removes it at once.
+     */
+    function useDialogPresence(open) {
+      const [mounted, setMounted] = React.useState(open);
+      React.useEffect(() => {
+        if (open) {
+          setMounted(true);
+          return undefined;
+        }
+        if (!mounted) return undefined;
+        if (prefersReducedMotion()) {
+          setMounted(false);
+          return undefined;
+        }
+        const id = setTimeout(() => setMounted(false), MODAL_EXIT_MS);
+        return () => clearTimeout(id);
+      }, [open, mounted]);
+      if (prefersReducedMotion()) return { mounted: open, closing: false };
+      return { mounted: mounted || open, closing: mounted && !open };
+    }
+
     /**
      * One dialog used by Settings and the Sidebar. It reproduces the shipped
      * Modal (same 380px box, 22/24px header, 14/22px description, footer with
      * an outline Cancel and a red-text destructive action), so the delete
      * confirmation reads exactly like the Workspace delete dialog.
+     * `open` drives both edges: while closing, the last description, busy and
+     * error stay frozen so a cleared selection cannot rewrite the text mid-fade.
      */
-    function DeleteDialog({ t, description, busy, error, onConfirm, onCancel, cancelRef }) {
+    function DeleteDialog({ open = true, t, description, busy, error, onConfirm, onCancel, cancelRef }) {
+      const last = React.useRef(null);
+      React.useEffect(() => {
+        // Snapshot the resting dialog (never the busy confirm frame) so the
+        // fade shows the same copy and buttons the user just approved.
+        if (open && !busy) last.current = { description, busy, error };
+      }, [open, busy, description, error]);
+      const presence = useDialogPresence(open);
+      if (!presence.mounted) return null;
+      const closing = presence.closing;
+      const view = closing && last.current ? last.current : { description, busy, error };
       return h(
         'div',
-        { className: 'sm-modal-root', role: 'presentation' },
+        { className: 'sm-modal-root', role: 'presentation', 'data-state': closing ? 'closing' : 'open' },
         h('div', {
           className: 'sm-modal-mask',
           'aria-hidden': 'true',
-          onClick: () => { if (!busy) onCancel(); },
+          onClick: () => { if (!view.busy && !closing) onCancel(); },
         }),
         h(
           'div',
@@ -1945,7 +2038,7 @@ window.__ModuleLoader__.load({
             'aria-label': t('confirmDeleteTitle'),
             tabIndex: -1,
             onKeyDown: (event) => {
-              if (event.key !== 'Escape' || busy) return;
+              if (event.key !== 'Escape' || view.busy || closing) return;
               event.preventDefault();
               event.stopPropagation();
               onCancel();
@@ -1960,25 +2053,25 @@ window.__ModuleLoader__.load({
               h('h2', { className: 'sm-modal-title' }, t('confirmDeleteTitle')),
               h(
                 'button',
-                { type: 'button', className: 'sm-modal-close', 'aria-label': t('cancel'), onClick: onCancel },
+                { type: 'button', className: 'sm-modal-close', 'aria-label': t('cancel'), onClick: () => { if (!closing) onCancel(); } },
                 h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', 'aria-hidden': true },
                   h('path', { d: 'M3.2 3.2l9.6 9.6M12.8 3.2l-9.6 9.6' })),
               ),
             ),
-            h('p', { className: 'sm-modal-description' }, description),
-            error ? h('div', { className: 'sm-modal-body' }, h('div', { className: 'sm-modal-error', role: 'alert' }, error)) : null,
+            h('p', { className: 'sm-modal-description' }, view.description),
+            view.error ? h('div', { className: 'sm-modal-body' }, h('div', { className: 'sm-modal-error', role: 'alert' }, view.error)) : null,
           ),
           h(
             'div',
             { className: 'sm-modal-footer' },
             h(
               'button',
-              { type: 'button', className: 'sm-modal-btn sm-modal-btn-outline', ref: cancelRef, disabled: busy, onClick: onCancel },
+              { type: 'button', className: 'sm-modal-btn sm-modal-btn-outline', ref: cancelRef, disabled: view.busy, onClick: () => { if (!closing) onCancel(); } },
               t('cancel'),
             ),
             h(
               'button',
-              { type: 'button', className: 'sm-modal-btn sm-modal-btn-outline sm-modal-btn-danger', disabled: busy, onClick: onConfirm },
+              { type: 'button', className: 'sm-modal-btn sm-modal-btn-outline sm-modal-btn-danger', disabled: view.busy, onClick: () => { if (!closing) onConfirm(); } },
               t('confirm'),
             ),
           ),
@@ -2033,34 +2126,62 @@ window.__ModuleLoader__.load({
       };
     }
 
+    const TOAST_EXIT_MS = 160;
+
     /** A short-lived Toast for delete/restore outcomes. Every tone fades out
         after about 3.4s; failed rows stay in the table as the durable record.
         placement 'page' renders in the page's sticky top-right dock, inside the
-        portalled settings panel; 'frame' is the fallback for the Sidebar entry. */
+        portalled settings panel; 'frame' is the fallback for the Sidebar entry.
+        A Toast replaced or dismissed early keeps its node for one short
+        ease-in fade (data-state 'leaving') instead of vanishing mid-frame. */
     function FeedbackToast({ feedback, placement = 'page' }) {
       const [current, setCurrent] = React.useState(() => feedback.get());
+      const [held, setHeld] = React.useState(null);
+      const fadedRef = React.useRef(null);
       React.useEffect(() => feedback.subscribe(() => setCurrent(feedback.get())), [feedback]);
       React.useEffect(() => () => feedback.dismissPlacement(placement), [feedback, placement]);
+      const owned = current && current.placement === placement ? current : null;
+      React.useEffect(() => {
+        if (owned) {
+          setHeld(owned);
+          return undefined;
+        }
+        if (!held) return undefined;
+        // The auto-fade already brought the Toast to rest; no second exit.
+        if (held.id === fadedRef.current || prefersReducedMotion()) {
+          setHeld(null);
+          return undefined;
+        }
+        const id = setTimeout(() => setHeld(null), TOAST_EXIT_MS);
+        return () => clearTimeout(id);
+      }, [owned, held]);
       React.useEffect(() => {
         if (!current || current.placement !== placement) return undefined;
         // Every outcome (success, warning, error) clears itself; failed rows stay
         // in the table, so the list remains the durable record of what happened.
         // The CSS fade starts at 2.4s and takes 1s; remove after the hold so
         // reduced-motion users also see it disappear.
-        const id = setTimeout(() => feedback.dismiss(current.id), 3400);
+        const id = setTimeout(() => {
+          fadedRef.current = current.id;
+          feedback.dismiss(current.id);
+        }, 3400);
         return () => clearTimeout(id);
       }, [feedback, current, placement]);
-      if (!current || current.placement !== placement) return null;
+      const leaving = !owned && held !== null && held.id !== fadedRef.current && !prefersReducedMotion();
+      const toast = owned || (leaving ? held : null);
+      if (!toast) return null;
       return h(
         'div',
         {
+          key: toast.id,
           className: 'sm-feedback-toast sm-feedback-toast-' + placement,
-          'data-tone': current.tone,
-          role: current.tone === 'error' ? 'alert' : 'status',
-          'aria-live': current.tone === 'error' ? 'assertive' : 'polite',
+          'data-tone': toast.tone,
+          'data-state': leaving ? 'leaving' : 'shown',
+          role: toast.tone === 'error' ? 'alert' : 'status',
+          'aria-live': toast.tone === 'error' ? 'assertive' : 'polite',
         },
-        h('span', { className: 'sm-feedback-icon' }, h(FeedbackIcon, { tone: current.tone })),
-        h('div', {}, h('div', {}, current.text), current.detail ? h('div', { className: 'sm-feedback-detail' }, current.detail) : null),
+        h('span', { className: 'sm-feedback-icon' }, h(FeedbackIcon, { tone: toast.tone })),
+        h('div', {}, h('div', {}, toast.text), toast.detail ? h('div', { className: 'sm-feedback-detail' }, toast.detail) : null),
       );
     }
 
@@ -2081,7 +2202,6 @@ window.__ModuleLoader__.load({
         if (request) cancelRef.current?.focus?.();
       }, [request]);
 
-      if (!request) return null;
       const cancel = () => { if (!busy) prompt.close(); };
       const confirm = async () => {
         if (busy) return;
@@ -2100,8 +2220,9 @@ window.__ModuleLoader__.load({
       };
 
       return h(DeleteDialog, {
+        open: request !== null,
         t,
-        description: t('confirmSingleTitle').replace('{title}', request.title || request.id),
+        description: t('confirmSingleTitle').replace('{title}', request?.title || request?.id || ''),
         busy,
         error,
         cancelRef,
@@ -2322,8 +2443,50 @@ window.__ModuleLoader__.load({
           setBusy(true);
           feedback.dismiss();
           setConfirming(false);
+          // Start the delete exit as soon as the user confirms instead of
+          // waiting for the server to answer. The request goes out first, then
+          // the exit prepares and plays while the request is still in flight;
+          // its timing constants and rendering are untouched. Only visible
+          // rows can be animated, and the response decides which of them
+          // really leave: if any animated row did not, aborting restores every
+          // row the exit touched before only the confirmed ids are removed.
+          let exitController = null;
+          let exitPromise = null;
+          let exitIds = [];
           try {
-            const body = await postJson(`/session-manager/${route}`, { ids });
+            const request = postJson(`/session-manager/${route}`, { ids });
+            if (route === 'delete' && aliveRef.current) {
+              const table = tableRef.current;
+              const motion = deleteMotionPreference.getSnapshot().value;
+              // "无" skips the exit altogether: the rows are simply removed below.
+              if (table && motion !== 'none') {
+                const chosen = new Set(ids);
+                exitIds = Array.from(table.querySelectorAll('.sm-row-body'))
+                  .map((node) => node.getAttribute('data-session-id'))
+                  .filter((id) => id !== null && chosen.has(id));
+              }
+              if (exitIds.length > 0) {
+                const controller = new AbortController();
+                exitController = controller;
+                exitRef.current = controller;
+                let exit = null;
+                try {
+                  exit = motion === 'shred'
+                    ? runShredExit(table, exitIds, controller.signal)
+                    : runStardustExit(table, exitIds, controller.signal);
+                } catch (error) {
+                  console.warn('dsh-archive-sessions: exit animation skipped', error);
+                }
+                if (exit) {
+                  exitPromise = exit
+                    .catch((error) => { console.warn('dsh-archive-sessions: exit animation skipped', error); })
+                    .finally(() => { if (exitRef.current === controller) exitRef.current = null; });
+                } else if (exitRef.current === controller) {
+                  exitRef.current = null;
+                }
+              }
+            }
+            const body = await request;
             const resultNotice = buildResultNotice(t, body);
             // A resident session's delete is confirmed as ok + pending: its log
             // and membership are gone now, and its archive entry is dropped at
@@ -2334,28 +2497,10 @@ window.__ModuleLoader__.load({
             if (route === 'delete' && removed.size > 0) {
               for (const id of removed) forgetRemovedSession(id);
             }
-            if (route === 'delete' && removed.size > 0 && aliveRef.current) {
-              const shown = Array.from(tableRef.current?.querySelectorAll('.sm-row-body') ?? [])
-                .map((node) => node.getAttribute('data-session-id'))
-                .filter((id) => id !== null && removed.has(id));
-              if (shown.length > 0) {
-                try {
-                  if (deleteMotionPreference.getSnapshot().value === 'shred') {
-                    const controller = new AbortController();
-                    exitRef.current = controller;
-                    try {
-                      await runShredExit(tableRef.current, shown, controller.signal);
-                    } finally {
-                      if (exitRef.current === controller) exitRef.current = null;
-                    }
-                  } else {
-                    await runStardustExit(tableRef.current, shown);
-                  }
-                } catch (error) {
-                  console.warn('dsh-archive-sessions: exit animation skipped', error);
-                }
-              }
-              if (!aliveRef.current) return;
+            if (exitController && exitIds.some((id) => !removed.has(id))) exitController.abort();
+            if (exitPromise) await exitPromise;
+            if (!aliveRef.current) return;
+            if (route === 'delete' && removed.size > 0) {
               setItems((prev) => prev.filter((item) => !removed.has(item.id)));
               listCache.items = listCache.items.filter((item) => !removed.has(item.id));
               setSelected((prev) => {
@@ -2365,6 +2510,8 @@ window.__ModuleLoader__.load({
             }
             feedback.show(resultNotice.tone, resultNotice.text, resultNotice.detail, 'page');
           } catch (error) {
+            if (exitController) exitController.abort();
+            if (exitPromise) await exitPromise;
             feedback.show('error', `${t('loadFailed')}${String(error?.message ?? error)}`, '', 'page');
           } finally {
             // The sidebar reads the Client session catalog, not this page's
@@ -2459,18 +2606,19 @@ window.__ModuleLoader__.load({
         ),
       );
 
-      const confirmBar = confirming
-        ? h(DeleteDialog, {
-            t,
-            description: t('confirmTitle')
-              .replace('{n}', String(selectedCount))
-              .replace('{size}', fmtBytes(selectedBytes)) + selectionNote,
-            busy,
-            cancelRef,
-            onConfirm: () => runAction('delete', [...selected]),
-            onCancel: () => setConfirming(false),
-          })
-        : null;
+      // Always rendered: `open` lets the dialog stay for its fade-out before it
+      // unmounts, and it keeps the last copy frozen while closing.
+      const confirmBar = h(DeleteDialog, {
+        open: confirming,
+        t,
+        description: t('confirmTitle')
+          .replace('{n}', String(selectedCount))
+          .replace('{size}', fmtBytes(selectedBytes)) + selectionNote,
+        busy,
+        cancelRef,
+        onConfirm: () => runAction('delete', [...selected]),
+        onCancel: () => setConfirming(false),
+      });
 
       const sortCell = (key, label, alignRight = false) => h(
         'div',

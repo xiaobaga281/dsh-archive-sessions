@@ -163,7 +163,7 @@ export function apply(ctx, config) {
 }
 
 
-const DELETE_MOTIONS = new Set(['stardust', 'shred']);
+const DELETE_MOTIONS = new Set(['stardust', 'shred', 'none']);
 
 function deleteMotionPath(ctx, config) {
   return path.join(workspaceStorageRoot(ctx, config), 'session-manager', 'delete-animation.json');

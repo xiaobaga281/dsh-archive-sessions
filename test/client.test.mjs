@@ -25,11 +25,13 @@ test('the client injects the session catalog and refreshes it after delete', asy
   );
 });
 
-test('the delete exit animation only runs for confirmed removals', async () => {
+test('the delete exit animation starts at confirm and only confirmed removals leave', async () => {
   const source = await fs.readFile(new URL('client.js', root), 'utf8');
   assert.match(source, /const removed = resultNotice\.removed;/, 'the shared notice builder marks every confirmed successful id for the exit');
-  assert.match(source, /if \(route === 'delete' && removed\.size > 0 && aliveRef\.current\)/, 'the exit is delete-only');
-  assert.match(source, /await runStardustExit\(tableRef\.current, shown\)/, 'the exit runs before local removal');
+  assert.match(source, /const request = postJson\(`\/session-manager\/\$\{route\}`, \{ ids \}\);\s*if \(route === 'delete' && aliveRef\.current\)/, 'the request goes out before the exit prepares');
+  assert.match(source, /if \(table && motion !== 'none'\) \{\s*const chosen = new Set\(ids\);\s*exitIds = Array\.from\(table\.querySelectorAll\('\.sm-row-body'\)\)\s*\.map\(\(node\) => node\.getAttribute\('data-session-id'\)\)\s*\.filter\(\(id\) => id !== null && chosen\.has\(id\)\);/, 'only visible selected rows are animated');
+  assert.match(source, /runStardustExit\(table, exitIds, controller\.signal\)/, 'the stardust exit is started with the confirm click, before the response is awaited');
+  assert.match(source, /if \(exitController && exitIds\.some\(\(id\) => !removed\.has\(id\)\)\) exitController\.abort\(\);\s*if \(exitPromise\) await exitPromise;/, 'an unconfirmed row aborts the exit and restores the rows');
   assert.match(source, /setItems\(\(prev\) => prev\.filter\(\(item\) => !removed\.has\(item\.id\)\)\)/, 'successful ids leave after the exit');
   assert.match(source, /'data-session-id': item\.id/, 'rows are addressable by their stable session id');
   assert.match(source, /prefers-reduced-motion: reduce/, 'reduced motion skips the effect');
@@ -78,7 +80,7 @@ test('delete result markup has one status line, optional details, and no stale n
   assert.match(source, /detail: clean \? '' : lines\.join\('\\n'\)/, 'clean success has no detail; failures and warnings keep theirs');
   assert.match(source, /if \(warnings\.length > 0\) \{/, 'cleanup warnings are still collected');
   assert.match(source, /for \(const entry of failed\) lines\.push/, 'failed entries keep their reasons');
-  assert.match(source, /current\.detail \? h\('div', \{ className: 'sm-feedback-detail' \}, current\.detail\) : null/, 'warning/failed details are shown inside the Toast only when present');
+  assert.match(source, /toast\.detail \? h\('div', \{ className: 'sm-feedback-detail' \}, toast\.detail\) : null/, 'warning/failed details are shown inside the Toast only when present');
   assert.match(source, /\.sm-feedback-detail \{ white-space: pre-wrap; overflow-wrap: anywhere; \}/, 'Toast details wrap inside the panel width');
   assert.match(source, /pointer-events: none; animation: sm-feedback-in \.16s ease-out, sm-feedback-out 1s ease 2\.4s forwards; \}/, 'every Toast tone fades out after the same hold');
   assert.match(source, /\.sm-feedback-toast\[data-tone='ok'\] \.sm-feedback-icon \{ color: var\(--dsw-alias-state-success-primary\); \}/, 'success uses only the green icon in the Toast');
@@ -95,10 +97,11 @@ test('delete result markup has one status line, optional details, and no stale n
   assert.match(source, /\.sm-feedback-toast-page \{ max-width: 100%; padding: 8px 12px; gap: 8px; font-size: 12px; line-height: 18px; \}/, 'the page Toast is compact enough to fit beside the title');
   assert.match(source, /\.sm-feedback-dock \{ position: sticky; top: 8px; z-index: 6;/, 'the page Toast is inside the portalled settings panel rather than the frame overlay');
   assert.match(source, /\.sm-feedback-toast-frame \{ position: fixed; top: 40px;/, 'only the Sidebar fallback uses a fixed frame position');
-  assert.match(source, /if \(!current \|\| current\.placement !== placement\) return null;/, 'a Toast is rendered only by its owning surface');
-  assert.match(source, /if \(!current \|\| current\.placement !== placement\) return undefined;[\s\S]{0,500}?setTimeout\(\(\) => feedback\.dismiss\(current\.id\), 3400\)/, 'success, warning and error all auto-dismiss after the hold');
+  assert.match(source, /const owned = current && current\.placement === placement \? current : null;/, 'a Toast is rendered only by its owning surface');
+  assert.match(source, /const leaving = !owned && held !== null && held\.id !== fadedRef\.current && !prefersReducedMotion\(\);/, 'a dismissed or replaced Toast keeps its node for the exit fade unless it already auto-faded');
+  assert.match(source, /if \(!current \|\| current\.placement !== placement\) return undefined;[\s\S]{0,700}?setTimeout\(\(\) => \{\s*fadedRef\.current = current\.id;\s*feedback\.dismiss\(current\.id\);\s*\}, 3400\)/, 'success, warning and error all auto-dismiss after the hold');
   assert.match(source, /if \(current === null \|\| \(id !== undefined && current\.id !== id\)\) return;/, 'an old timer cannot dismiss a newer Toast');
-  assert.match(source, /role: current\.tone === 'error' \? 'alert' : 'status'/, 'errors are announced assertively; other outcomes are status');
+  assert.match(source, /role: toast\.tone === 'error' \? 'alert' : 'status'/, 'errors are announced assertively; other outcomes are status');
   assert.doesNotMatch(source, /badgeRunning|badgePinned|sm-badge|badge\('running'|badge\('pinned'/, 'no badge, resident or pinned, is rendered on rows');
 });
 

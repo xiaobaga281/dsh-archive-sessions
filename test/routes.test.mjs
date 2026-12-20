@@ -779,6 +779,9 @@ test('the animation preference is owner-only, validated, and persisted independe
   assert.deepEqual((await invoke(route, owner, 'POST', { motion: 'shred' })).body, { ok: true, motion: 'shred' });
   assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), { motion: 'shred' });
   assert.deepEqual((await invoke(route, owner)).body, { ok: true, motion: 'shred' });
+  assert.deepEqual((await invoke(route, owner, 'POST', { motion: 'none' })).body, { ok: true, motion: 'none' });
+  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), { motion: 'none' });
+  assert.deepEqual((await invoke(route, owner)).body, { ok: true, motion: 'none' });
   assert.equal((await invoke(route, owner, 'POST', { motion: 'stardust' })).status, 200);
   assert.deepEqual((await invoke(route, owner)).body, { ok: true, motion: 'stardust' });
   await fs.writeFile(file, '[broken preference');

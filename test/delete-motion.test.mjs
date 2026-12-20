@@ -75,7 +75,19 @@ test('animation preference defaults to Stardust, updates only on a confirmed val
   await pref.set('shred');
   assert.equal(pref.getSnapshot().value, 'shred');
   assert.equal(pref.getSnapshot().status, 'ready');
+  replies.push({ ok: true, motion: 'none' });
+  await pref.set('none');
+  assert.equal(pref.getSnapshot().value, 'none');
+  assert.equal(pref.getSnapshot().status, 'ready');
   assert.ok(calls.every((call) => call.url === '/session-manager/delete-animation'));
+});
+
+test('the None choice skips both exit animations and removes the rows directly', async () => {
+  const { source } = await sandbox();
+  assert.match(source, /const DELETE_MOTIONS = Object\.freeze\(\['stardust', 'shred', 'none'\]\)/);
+  assert.match(source, /deleteMotionNone: '无'/);
+  assert.match(source, /deleteMotionNone: 'None'/);
+  assert.match(source, /const motion = deleteMotionPreference\.getSnapshot\(\)\.value;[\s\S]*?if \(table && motion !== 'none'\) \{[\s\S]*?if \(exitIds\.length > 0\) \{[\s\S]*?exit = motion === 'shred'\s*\? runShredExit\(table, exitIds, controller\.signal\)\s*: runStardustExit\(table, exitIds, controller\.signal\);[\s\S]*?console\.warn\('dsh-archive-sessions: exit animation skipped', error\)/);
 });
 
 test('shred edge has the exact list radius and a tangent-continuous join', async () => {
@@ -99,9 +111,26 @@ test('shred edge has the exact list radius and a tangent-continuous join', async
   for (let t = 1; t < 1559; t += 7) assert.ok(api.shredFeed(t, 1560) <= api.shredFeed(t + 1, 1560));
 });
 
+test('the archive exit starts at confirm in parallel with the delete request and restores rows on failure', async () => {
+  const { source } = await sandbox();
+  const start = source.indexOf('const runAction = React.useCallback(');
+  assert.ok(start > 0, 'the archive action exists');
+  const action = source.slice(start, source.indexOf('const selectionNote', start));
+  assert.match(action, /const request = postJson\(`\/session-manager\/\$\{route\}`, \{ ids \}\);\s*if \(route === 'delete' && aliveRef\.current\)/, 'the request is dispatched before the exit prepares');
+  assert.ok(action.indexOf('const request = postJson(') < action.indexOf('runStardustExit(table, exitIds, controller.signal)'), 'the exit starts before the response is awaited');
+  assert.ok(action.indexOf('runStardustExit(table, exitIds, controller.signal)') < action.indexOf('const body = await request;'), 'the exit runs while the request is in flight');
+  assert.match(action, /if \(exitController && exitIds\.some\(\(id\) => !removed\.has\(id\)\)\) exitController\.abort\(\);\s*if \(exitPromise\) await exitPromise;/, 'a failed row aborts the exit so its row is restored');
+  assert.match(action, /if \(exitController\) exitController\.abort\(\);\s*if \(exitPromise\) await exitPromise;/, 'a request error also restores every animated row');
+  assert.match(action, /if \(route === 'delete' && removed\.size > 0\) \{\s*setItems\(\(prev\) => prev\.filter\(\(item\) => !removed\.has\(item\.id\)\)\);/, 'only confirmed ids leave after the exit');
+  assert.match(source, /An aborted signal stops the exit and restores the rows it touched\./, 'the stardust exit documents its abort contract');
+  assert.match(source, /signal\?\.addEventListener\('abort', onAbort, \{ once: true \}\);\s*\/\/ A fixed overlay/, 'the stardust exit listens for an abort');
+  assert.match(source, /signal\?\.addEventListener\('abort', onLateAbort, \{ once: true \}\);/, 'an abort after the exit played still restores the rows');
+  assert.match(source, /function lateAbort\(\) \{\s*clearTimeout\(safety\);\s*restore\(\);/, 'the shred exit restores rows when aborted after it played');
+});
+
 test('the archive exit retains the linear success and removal path for both motion choices', async () => {
   const { source } = await sandbox();
-  assert.match(source, /const removed = resultNotice\.removed;[\s\S]*?if \(route === 'delete' && removed\.size > 0 && aliveRef\.current\)[\s\S]*?removed\.has\(id\)\);[\s\S]*?runShredExit\(tableRef\.current, shown, controller\.signal\)[\s\S]*?runStardustExit\(tableRef\.current, shown\)[\s\S]*?setItems\(\(prev\) => prev\.filter\(/);
+  assert.match(source, /const request = postJson\(`\/session-manager\/\$\{route\}`, \{ ids \}\);[\s\S]*?runShredExit\(table, exitIds, controller\.signal\)[\s\S]*?runStardustExit\(table, exitIds, controller\.signal\)[\s\S]*?const removed = resultNotice\.removed;[\s\S]*?if \(exitController && exitIds\.some\(\(id\) => !removed\.has\(id\)\)\) exitController\.abort\(\);[\s\S]*?if \(exitPromise\) await exitPromise;[\s\S]*?setItems\(\(prev\) => prev\.filter\(/);
   assert.equal((source.match(/postJson\('\/session-manager\/delete',/g) ?? []).length, 1, 'the pre-existing sidebar command remains unchanged');
   assert.equal((source.match(/postJson\(\x60\/session-manager\/\$\{route\}\x60/g) ?? []).length, 1, 'the archive commands share one dispatch');
 });
