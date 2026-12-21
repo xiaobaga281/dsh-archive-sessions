@@ -2,9 +2,8 @@
 node_modules/
 .npm-cache/
 
-# Packed tarballs and local promo video builds are release artifacts, not source
+# Packed tarballs are release artifacts, not source
 *.tgz
-assets/promo-video*.mp4
 
 # Logs and editor / OS noise
 *.log

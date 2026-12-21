@@ -35,6 +35,26 @@ test('checkboxes animate the tick and dash both ways', async () => {
 });
 
 test('the archive table fades in on mount and honours reduced motion', async () => {
-  assert.match(source, /\.sm-table \{ animation: sm-table-in \.16s ease-out; \}\s*@keyframes sm-table-in \{ from \{ opacity: 0 \} to \{ opacity: 1 \} \}/, 'the table enters once when it first mounts');
+  assert.match(source, /\.sm-table \{[^}]*animation: sm-table-in \.16s ease-out; \}/, 'the table enters once when it first mounts');
+  assert.match(source, /@keyframes sm-table-in \{ from \{ opacity: 0 \} to \{ opacity: 1 \} \}/, 'the table fade uses the shared enter keyframes');
   assert.match(source, /@media \(prefers-reduced-motion: reduce\) \{ \.sm-checkbox, \.sm-checkbox::before, \.sm-checkbox::after, \.sm-sort-icon \{ transition: none; \} \.sm-table \{ animation: none; \} \}/, 'reduced motion keeps the controls still');
+});
+
+test('the Stardust overlay and the ink it samples stay inside the scrolling panel viewport', async () => {
+  assert.match(source, /const rawView = viewClip\(table, 0, 0, window\.innerWidth, window\.innerHeight\);/, 'the overlay starts from the viewport bounds');
+  assert.match(source, /function viewClip\(table, left, top, right, bottom\) \{\s*const view = \{ left, top, right, bottom \};\s*for \(let node = table\.parentElement; node && node !== document\.body; node = node\.parentElement\) \{\s*const style = getComputedStyle\(node\);\s*const clipX = CLIP_OVERFLOW\.test\(style\.overflowX\);\s*const clipY = CLIP_OVERFLOW\.test\(style\.overflowY\);/, 'the clip follows the same overflow ancestors that clip the table');
+  assert.match(source, /const view = \{\s*left: Math\.ceil\(rawView\.left\), top: Math\.ceil\(rawView\.top\),\s*right: Math\.floor\(rawView\.right\), bottom: Math\.floor\(rawView\.bottom\),\s*\};/, 'the clip rect is whole pixels');
+  assert.match(source, /const canvasLeft = Math\.max\(Math\.floor\(tableRect\.left - padLeft\), view\.left\);\s*const canvasTop = Math\.max\(Math\.floor\(tableRect\.top - padTop\), view\.top\);\s*const width = Math\.min\(Math\.ceil\(tableRect\.right \+ padRight\), view\.right\) - canvasLeft;\s*const height = Math\.min\(Math\.ceil\(tableRect\.bottom \+ padBottom\), view\.bottom\) - canvasTop;/, 'the fixed overlay is clamped to that clip rect');
+  assert.match(source, /starCaptureRow\(node, originX, originY, sampleWidth, sampleHeight, background, view\)/, 'the row capture receives the visible clip');
+  assert.match(source, /const visLeft = view \? Math\.max\(originX, Math\.ceil\(view\.left\)\) : originX;\s*const visTop = view \? Math\.max\(originY, Math\.ceil\(view\.top\)\) : originY;\s*const visRight = view \? Math\.min\(originX \+ width, Math\.floor\(view\.right\)\) : originX \+ width;\s*const visBottom = view \? Math\.min\(originY \+ height, Math\.floor\(view\.bottom\)\) : originY \+ height;/, 'sampled ink is restricted to the visible viewport');
+  assert.match(source, /let clipLeft = visLeft;\s*let clipTop = visTop;\s*let clipRight = visRight;\s*let clipBottom = visBottom;/, 'text outside the visible viewport is not turned into particles');
+});
+
+test('the delete dialog prepares both exit motions while the user is reading it', async () => {
+  assert.match(source, /function starWarmColor\(\)[\s\S]{0,240}?starColor\(probe\);/, 'the color parser and first canvas context are warmed off the click path');
+  assert.match(source, /try \{ starWarmColor\(\); starPrepareGl\(\); \} catch \(error\) \{\}/, 'startup warms the color context and shaders together');
+  assert.match(source, /if \(motion === 'stardust'\) starPrepareStardust\(table, ids\);\s*else shredPrepareShred\(table, ids\);/, 'the open dialog prewarms rows for the selected motion');
+  assert.match(source, /function starTakePreparation\(table, ids\)[\s\S]{0,500}?starPreparedUsable\(cached, table, ids\)/, 'a completed stardust preparation is validated before reuse');
+  assert.match(source, /function shredTakePreparation\(table, ids\)[\s\S]{0,900}?bounds\.right === prep\.bounds\.right && bounds\.bottom === prep\.bounds\.bottom/, 'a completed shred preparation checks the live layout before reuse');
+  assert.match(source, /if \(!clip\) clip = starCaptureRow\(row\.node, row\.rect\.left, row\.rect\.top, Math\.ceil\(row\.width\), Math\.ceil\(row\.height\), row\.background, undefined, styleCache\);/, 'shred falls back to a fresh capture when no prewarmed row matches');
 });

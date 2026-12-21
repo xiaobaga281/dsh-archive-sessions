@@ -154,11 +154,11 @@ test('search, buttons and table replicate the shipped DSH primitives and native 
   assert.match(source, /className: 'sm-btn sm-btn-outline sm-btn-danger'/, 'delete keeps the outline shape with the native error color');
   assert.match(source, /h\('span', \{ className: 'sm-btn-icon', 'aria-hidden': 'true' \}, h\(RefreshIcon\)\)/, 'refresh carries the official 13px refresh glyph');
   assert.match(source, /M14\.5001 8C14\.5 9\.28552/, 'refresh uses the shipped refresh-outline artwork');
-  assert.match(source, /\.sm-table \{ border: 0\.5px solid var\(--dsw-alias-settings-card-stroke, var\(--dsw-alias-border-l4\)\); border-radius: var\(--dsw-radius-xl\) !important; background: var\(--dsw-alias-settings-card-fill, var\(--dsw-alias-bg-layer-2\)\); overflow: hidden; \}/, 'the table frame copies the native settings card stroke, radius-xl and fill');
+  assert.match(source, /\.sm-table \{ border: 0\.5px solid var\(--dsw-alias-settings-card-stroke, var\(--dsw-alias-border-l4\)\); border-radius: var\(--dsw-radius-xl\) !important; background: var\(--dsw-alias-settings-card-fill, var\(--dsw-alias-bg-layer-2\)\); overflow: hidden; animation: sm-table-in \.16s ease-out; \}/, 'the table frame copies the native settings card stroke, radius-xl and fill');
   assert.match(source, /const tableStyle = \{ borderRadius: 'var\(--dsw-radius-xl, 20px\)' \};/, 'the inline fallback geometry uses the native radius-xl too');
   assert.match(source, /\.sm-row \{[^}]*border-top: 0\.5px solid var\(--dsw-alias-border-l2\);[^}]*font-size: 13px; line-height: 20px;/, 'rows use the native 0.5px hairline and 13/20 text');
-  assert.match(source, /\.sm-row-body:hover \{ background: var\(--dsw-alias-interactive-bg-hover\); \}/, 'row hover uses the native interactive surface');
-  assert.match(source, /\.sm-row-body\[data-selected\] \{ background: var\(--dsw-alias-interactive-bg-hover\); \}/, 'selected rows use the native interactive surface');
+  assert.match(source, /\.sm-row \{[^}]*padding: 10px 16px;/, 'rows keep the native settings-card 16px horizontal inset');
+  assert.match(source, /\.sm-row-body:hover, \.sm-row-body\[data-selected\] \{ background: var\(--dsw-alias-interactive-bg-hover\); \}/, 'row hover and selected rows use the native interactive surface');
   assert.match(source, /\.sm-row-body \{ background: transparent; color: var\(--dsw-alias-label-primary\); \}/, 'body rows sit transparent inside the rounded frame');
   assert.doesNotMatch(source, /\.sm-row-body:last-child, \.sm-row-body\.sm-row-last \{ border-radius: var\(--dsw-radius-md\); \}/, 'body rows no longer carry their own inner rounding');
   assert.match(source, /\.sm-checkbox \{[^}]*width: 16px; height: 16px;[^}]*border: 0\.5px solid var\(--dsw-alias-border-l4\); border-radius: var\(--dsw-radius-xs\); background: var\(--dsw-alias-bg-layer-1\);/, 'checkbox copies the official 16px control');

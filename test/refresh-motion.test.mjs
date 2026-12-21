@@ -13,9 +13,17 @@ function deferred() {
 
 // Exercise the settings slot's real onClick, request handler and SVG without a
 // DSH account or desktop sessions. Only the hooks, transport and clock are inert.
-function fixture(reduced = false) {
+function fixture(reduced = false, options = {}) {
   let factory, page, pos = 0, effects = [];
   const cells = [], cleanups = [], requests = [], animations = [];
+  const storage = options.storage ?? {};
+  const localStorage = {
+    getItem(key) { return Object.prototype.hasOwnProperty.call(storage, key) ? storage[key] : null; },
+    setItem(key, value) { storage[key] = String(value); },
+    removeItem(key) { delete storage[key]; },
+  };
+  const window = { __ModuleLoader__: { load: v => { factory = v.factory; } }, matchMedia: () => ({ matches: reduced }), localStorage };
+  if (options.prefetch) window.requestIdleCallback = (run) => { run(); return 1; };
   const react = {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     useState(initial) {
@@ -28,7 +36,7 @@ function fixture(reduced = false) {
     useEffect(f) { const i = pos++; if (!(i in cells)) { cells[i] = true; effects.push(f); } },
   };
   vm.runInNewContext(source, {
-    window: { __ModuleLoader__: { load: v => { factory = v.factory; } }, matchMedia: () => ({ matches: reduced }) },
+    window,
     fetch(path, options) {
       if (path === '/session-manager/delete-animation') return Promise.resolve({ ok: true, json: async () => ({ ok: true, motion: 'stardust' }) });
       assert.equal(path, '/session-manager/list');
@@ -38,7 +46,9 @@ function fixture(reduced = false) {
   });
   factory(() => react).apply({
     locale: { bind: () => key => key, getLocale: () => ({ active: 'en' }) },
-    effect: (f, label) => { if (label.endsWith(': settings section')) f(); },
+    effect: (f, label) => {
+      if (label.endsWith(': settings section') || (options.prefetch && label.endsWith(': list prefetch'))) f();
+    },
     slots: { inject: (_, f) => f(), register: (_, render) => { page = render(); } },
   });
   function render() {
@@ -70,7 +80,7 @@ function fixture(reduced = false) {
   };
   const click = (button) => button.props.onClick({ currentTarget: button.props.ref.current });
   const unmount = () => { cleanups.splice(0).forEach(f => f()); cells.length = 0; };
-  return { render, answer, click, requests, animations, unmount };
+  return { render, answer, click, requests, animations, unmount, storage };
 }
 
 async function finishRefresh(f) {
@@ -190,6 +200,33 @@ test('reopening reuses cached rows while the same button handles a fresh read', 
   assert.equal(reopened.nodes.find(n => n.props.role === 'table').props['aria-busy'], true);
   f.answer(1, true, []); await tick();
   assert.equal(f.render().nodes.some(n => n.props.className === 'sm-empty'), true);
+  await finishRefresh(f);
+});
+
+test('a stored list cache paints rows on the first frame before any response', async () => {
+  const storage = { 'dsh-archive-sessions:list-cache:v1': JSON.stringify({ v: 1, at: 1700000000000, items: [fakeItem] }) };
+  const f = fixture(false, { storage });
+  const opening = f.render();
+  assert.equal(f.requests.length, 1, 'entry still asks for a fresh list');
+  assert.equal(opening.nodes.some(n => n.props['data-session-id'] === fakeItem.id), true, 'cached rows are already in the first paint');
+  assert.equal(opening.nodes.find(n => n.props.role === 'table').props['aria-busy'], true);
+  const fresh = { ...fakeItem, title: 'Fresh title' };
+  f.answer(0, true, [fresh]); await tick();
+  assert.equal(f.render().nodes.some(n => n.props['data-session-id'] === fakeItem.id), true);
+  assert.equal(JSON.parse(f.storage['dsh-archive-sessions:list-cache:v1']).items[0].title, 'Fresh title');
+  await finishRefresh(f);
+});
+
+test('the startup prefetch shares its in-flight list read with the page and fills the stored cache', async () => {
+  const storage = {};
+  const f = fixture(false, { prefetch: true, storage });
+  assert.equal(f.requests.length, 1, 'prefetch starts one list read');
+  const opening = f.render();
+  assert.equal(f.requests.length, 1, 'the page entry shares the in-flight prefetch instead of starting another');
+  assert.equal(opening.nodes.some(n => n.props.role === 'table'), false, 'nothing invented before the first response');
+  f.answer(0, true, [fakeItem]); await tick();
+  assert.equal(f.render().nodes.some(n => n.props['data-session-id'] === fakeItem.id), true);
+  assert.equal(JSON.parse(f.storage['dsh-archive-sessions:list-cache:v1']).items[0].id, fakeItem.id);
   await finishRefresh(f);
 });
 

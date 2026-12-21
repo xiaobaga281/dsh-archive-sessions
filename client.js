@@ -8,6 +8,7 @@ window.__ModuleLoader__.load({
     const SECTION_ID = 'session-manager';
 
     const DELETE_MOTIONS = Object.freeze(['stardust', 'shred', 'none']);
+    const DELETE_MOTION_LABELS = { stardust: 'deleteMotionStardust', shred: 'deleteMotionShred', none: 'deleteMotionNone' };
     const DELETE_MOTION_URL = '/session-manager/delete-animation';
 
     function createDeleteMotionPreference() {
@@ -67,7 +68,7 @@ window.__ModuleLoader__.load({
                 type: 'radio', name: 'dsh-archive-sessions-delete-motion', value: choice,
                 checked: value === choice, onChange: () => { void preference.set(choice); },
               }),
-              t(choice === 'shred' ? 'deleteMotionShred' : choice === 'none' ? 'deleteMotionNone' : 'deleteMotionStardust'),
+              t(DELETE_MOTION_LABELS[choice]),
             )),
           ),
         ),
@@ -186,28 +187,13 @@ window.__ModuleLoader__.load({
     };
 
     const css = `
-/* The page header copies the shipped Models and Agent-preset settings pages
-   (ModelsSection.module.css / AgentPresetSection.module.css): a 16/24 weight-500
-   title, a 14/22 tertiary intro 4px under it, and the title flush to the options
-   column's content origin. The shell already pads that column
-   (SettingsRoot.module.css .options: 0 24px 24px), so the page adds no padding
-   of its own and the title lands on the same pixel as the official pages. Blocks
-   are 24px apart, the same section gap those pages use. */
 .sm-page { display: flex; flex-direction: column; gap: 24px; padding: 0; color: var(--dsw-alias-label-primary); }
-/* The sticky toast dock is a zero-height flex child; without this its flex gap
-   would push the title one gap below the official origin. */
 .sm-page > .sm-feedback-dock { margin-bottom: -24px; }
 .sm-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .sm-title { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; color: var(--dsw-alias-label-primary); }
 .sm-desc { margin-top: 4px; color: var(--dsw-alias-label-tertiary); font-size: 14px; line-height: 22px; }
 .sm-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-/* The toolbar filters and acts on the table directly under it, so the two read as
-   one group rather than two page blocks: 12px instead of the 24px block gap
-   (close to the official 10px group gap, but the toolbar is a 32px control row,
-   not a caption). */
 .sm-page > .sm-table { margin-top: -12px; }
-/* Replicated from the shipped Input atom (primitives/src/client/Input.module.css):
-   32px, 0.5px border-l4, radius-md, bg-layer-1, 14/22 input, business focus border. */
 .sm-search-field { box-sizing: border-box; flex: 1 1 260px; min-width: 180px; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); }
 .sm-search-field:focus-within { border-color: var(--dsw-alias-state-business-primary); }
 .sm-search-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; color: var(--dsw-alias-label-tertiary); }
@@ -217,26 +203,21 @@ window.__ModuleLoader__.load({
 .sm-search-clear { flex: none; width: 28px; height: 28px; margin-right: -6px; padding: 0; color: var(--dsw-alias-label-tertiary); }
 .sm-search-clear svg { width: 14px; height: 14px; }
 @media (pointer: coarse) { .sm-search { font-size: 16px; } }
-/* Replicated from the shipped Button atom, size sm (Button.module.css):
-   28px, 12/18, padding 0 10px, radius-sm, ghost/outline/primary fills. */
 .sm-btn { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; padding: 0 10px; border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; white-space: nowrap; }
-      .sm-delete-motion { color: var(--dsw-alias-label-primary); }
-      .sm-motion-field { border: 0; margin: 0; padding: 0; min-width: 0; }
-      .sm-motion-title { padding: 0; font-size: 14px; font-weight: 500; line-height: 22px; }
-      .sm-motion-options { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 9px; }
-      .sm-motion-choice { display: inline-flex; align-items: center; gap: 6px; min-height: 25px; font-size: 13px; }
-      .sm-motion-choice input { margin: 0; accent-color: var(--dsw-alias-button-primary-fill); }
-      .sm-motion-caption { margin-top: 6px; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
-      .sm-motion-status { margin-top: 8px; color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 18px; }
-      .sm-btn:disabled { cursor: not-allowed; opacity: 0.4; }
+.sm-delete-motion { color: var(--dsw-alias-label-primary); }
+.sm-motion-field { border: 0; margin: 0; padding: 0; min-width: 0; }
+.sm-motion-title { padding: 0; font-size: 14px; font-weight: 500; line-height: 22px; }
+.sm-motion-options { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 9px; }
+.sm-motion-choice { display: inline-flex; align-items: center; gap: 6px; min-height: 25px; font-size: 13px; }
+.sm-motion-choice input { margin: 0; accent-color: var(--dsw-alias-button-primary-fill); }
+.sm-motion-caption { margin-top: 6px; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
+.sm-motion-status { margin-top: 8px; color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 18px; }
+.sm-btn:disabled { cursor: not-allowed; opacity: 0.4; }
 @media (hover: hover) {
   .sm-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
   .sm-btn:not(.sm-btn-outline):active:not(:disabled) { background: var(--dsw-alias-interactive-bg-active); }
 }
 .sm-btn-outline { border: 0.5px solid transparent; background: transparent; box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsh-button-outline-color, var(--dsw-alias-border-l3)); }
-@media (hover: hover) {
-  .sm-btn-outline:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
-}
 .sm-btn-danger:not(:disabled) { color: var(--dsw-alias-state-error-primary); }
 .sm-btn-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; }
 .sm-btn-icon svg { width: 13px; height: 13px; }
@@ -245,14 +226,7 @@ window.__ModuleLoader__.load({
 .sm-status { min-height: 18px; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }
 .sm-status-error { color: var(--dsw-alias-state-error-primary); }
 .sm-refresh-announcement { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* Short-lived feedback styled like the shipped Toast: same gap, padding, dark
-   surface and tinted icon. Every outcome auto-dismisses after the hold; failed
-   rows remain in the table. */
 .sm-feedback-toast { box-sizing: border-box; display: flex; align-items: flex-start; gap: 10px; width: max-content; padding: 12px 16px; border-radius: var(--dsw-radius-lg, 10px); background: var(--dsw-alias-toast-bg); color: var(--dsw-alias-toast-label); box-shadow: var(--dsw-elevation-prominent); font-size: 14px; line-height: 22px; text-align: left; white-space: normal; overflow-wrap: anywhere; pointer-events: none; animation: sm-feedback-in .16s ease-out, sm-feedback-out 1s ease 2.4s forwards; }
-/* The settings page lives inside DSH's portalled settings panel (z-index 1000),
-   so its Toast is rendered inside the page in a sticky zero-height dock, never
-   behind that panel. The dock is right-aligned so it floats over the header's
-   empty trailing space instead of covering the title or shifting the layout. */
 .sm-feedback-toast-page { max-width: 100%; padding: 8px 12px; gap: 8px; font-size: 12px; line-height: 18px; }
 .sm-feedback-toast-page .sm-feedback-icon { height: 18px; }
 .sm-feedback-toast-page .sm-feedback-icon svg { width: 14px; height: 14px; }
@@ -266,15 +240,9 @@ window.__ModuleLoader__.load({
 .sm-feedback-toast[data-tone='error'] .sm-feedback-icon { color: var(--dsw-alias-state-error-primary); }
 @keyframes sm-feedback-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes sm-feedback-out { to { opacity: 0; } }
-/* A Toast dismissed by a newer action or replacement leaves the same way it
-   arrived instead of vanishing between frames: a short ease-in fade back up,
-   matching the shipped menu dismiss curve. */
 .sm-feedback-toast[data-state='leaving'] { animation: sm-feedback-leave .16s ease-in forwards; }
 @keyframes sm-feedback-leave { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { .sm-feedback-toast { animation: none; } }
-/* Mirrors the shipped Modal used by the Workspace delete dialog: same box,
-   header, description rhythm and footer buttons, so both dialogs read as one
-   family. Only the copy differs. */
 .sm-modal-root { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center; padding: max(24px, var(--dsh-frame-overlay-top, 24px)) 24px; pointer-events: auto; }
 .sm-modal-mask { position: absolute; inset: var(--dsh-frame-chrome-top, 0px) 0 0; backdrop-filter: var(--dsw-mask-blur); }
 .sm-modal-mask::after { content: ''; position: absolute; inset: 0; background: var(--dsw-alias-bg-mask-1); animation: sm-modal-enter var(--ds-transition-duration, .2s) var(--ds-ease-in-out, ease); }
@@ -295,59 +263,34 @@ window.__ModuleLoader__.load({
 .sm-modal-btn-outline:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 .sm-modal-btn-danger:not(:disabled) { color: var(--dsw-alias-state-error-primary); }
 @keyframes sm-modal-enter { from { opacity: 0 } to { opacity: 1 } }
-/* Mirrors the entrance: while the dialog fades out (shipped Modal duration and
-   curve) the layer stops taking input. Reduced motion unmounts it at once. */
 .sm-modal-root[data-state='closing'] { pointer-events: none; }
 .sm-modal-root[data-state='closing'] .sm-modal-mask::after,
 .sm-modal-root[data-state='closing'] .sm-modal { animation-name: sm-modal-exit; animation-fill-mode: forwards; }
 @keyframes sm-modal-exit { from { opacity: 1 } to { opacity: 0 } }
 @media (prefers-reduced-motion: reduce) { .sm-modal, .sm-modal-mask::after { animation: none; } }
-/* Replicated from DSH's native settings cards (GeneralSection / ModelsSection):
-   .card { border: 0.5px solid var(--dsw-alias-settings-card-stroke);
-   border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-settings-card-fill); }
-   Inside, rows follow the native settings list: 0.5px border-l2 hairlines and
-   13/20 text, with the native interactive surface on hover and selection. */
-.sm-table { border: 0.5px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l4)); border-radius: var(--dsw-radius-xl) !important; background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2)); overflow: hidden; }
-/* The list fades in once when it first mounts (after the first read or from
-   the cached paint); later row edits inside the mounted table keep the
-   delete exit as their only motion. */
-.sm-table { animation: sm-table-in .16s ease-out; }
+.sm-table { border: 0.5px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l4)); border-radius: var(--dsw-radius-xl) !important; background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2)); overflow: hidden; animation: sm-table-in .16s ease-out; }
 @keyframes sm-table-in { from { opacity: 0 } to { opacity: 1 } }
-.sm-row { display: grid; grid-template-columns: 24px minmax(0, 2fr) minmax(0, 1.55fr) minmax(112px, max-content) minmax(72px, max-content); align-items: center; gap: 10px; padding: 10px 8px; border-top: 0.5px solid var(--dsw-alias-border-l2); font-size: 13px; line-height: 20px; }
+.sm-row { display: grid; grid-template-columns: 24px minmax(0, 2fr) minmax(0, 1.55fr) minmax(112px, max-content) minmax(72px, max-content); align-items: center; gap: 10px; padding: 10px 16px; border-top: 0.5px solid var(--dsw-alias-border-l2); font-size: 13px; line-height: 20px; }
 .sm-row-head { border-top: 0; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; border-radius: 0; padding-top: 4px; padding-bottom: 6px; }
 .sm-row-body { background: transparent; color: var(--dsw-alias-label-primary); }
-.sm-row-body:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.sm-row-body[data-selected] { background: var(--dsw-alias-interactive-bg-hover); }
+.sm-row-body:hover, .sm-row-body[data-selected] { background: var(--dsw-alias-interactive-bg-hover); }
 .sm-exit-reserve { position: relative; height: 0; pointer-events: none; }
 .sm-exit-reserve > .sm-empty { position: absolute; left: 0; right: 0; top: 0; opacity: 0; }
 .sm-cell-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .sm-session-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sm-session-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .sm-session-id { font-size: 11px; color: var(--dsw-alias-label-tertiary); font-family: ui-monospace, Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.sm-cell-path { font-size: 12px; color: var(--dsw-alias-label-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.sm-cell-date { font-size: 12px; color: var(--dsw-alias-label-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.sm-cell-num { text-align: right; font-variant-numeric: tabular-nums; }
+.sm-cell-path, .sm-cell-date { font-size: 12px; color: var(--dsw-alias-label-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sm-cell-num { text-align: left; font-variant-numeric: tabular-nums; }
 .sm-sort { display: inline-flex; align-items: center; justify-content: flex-start; gap: 5px; width: 100%; box-sizing: border-box; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .sm-sort:hover { color: var(--dsw-alias-label-primary); }
-.sm-sort-end { justify-content: flex-end; }
 .sm-sort-icon { flex: none; width: 12px; height: 12px; color: var(--dsw-alias-label-tertiary); opacity: .38; transition: transform .15s ease, opacity .15s ease, color .15s ease; }
 .sm-sort[data-active='true'] .sm-sort-icon { opacity: .9; color: var(--dsw-alias-label-primary); }
 .sm-sort[data-dir='asc'] .sm-sort-icon { transform: rotate(180deg); }
-/* Replicated from DSH's native list empty state: quiet, centred, caption color.
-   The hairline above it is the same border-l2 rule the first body row carries,
-   so the header keeps its divider even when the list is empty (and while the
-   last rows collapse, the divider rides down with the message instead of
-   vanishing). */
 .sm-empty { padding: 28px 16px; text-align: center; color: var(--dsw-alias-label-tertiary); font-size: 13px; line-height: 20px; border-top: 0.5px solid var(--dsw-alias-border-l2); border-radius: 0; }
-/* Replicated from the shipped Checkbox atom (Checkbox.module.css): 16px,
-   0.5px border-l4, radius-xs, bg-layer-1; checked uses button-primary-fill
-   with a foreground check mark, mixed uses a 8x2 dash. */
 .sm-checkbox { appearance: none; -webkit-appearance: none; box-sizing: border-box; display: grid; place-items: center; flex: none; width: 16px; height: 16px; margin: 0; padding: 0; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: var(--dsw-radius-xs); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary-foreground); cursor: pointer; transition: background-color .12s ease, border-color .12s ease, opacity .12s ease; }
 .sm-checkbox:hover:not(:disabled) { border-color: var(--dsw-alias-label-tertiary); }
 .sm-checkbox:checked, .sm-checkbox:indeterminate { background: var(--dsw-alias-button-primary-fill); border-color: var(--dsw-alias-button-primary-fill); }
-/* The tick and the dash share one grid cell and only change opacity/scale, so
-   both checking and unchecking animate with the same .12s beat as the box
-   color above instead of popping between frames. */
 .sm-checkbox::before, .sm-checkbox::after { content: ''; grid-area: 1 / 1; opacity: 0; scale: .6; transition: opacity .12s ease, scale .12s ease; pointer-events: none; }
 .sm-checkbox::before { width: 8px; height: 2px; border-radius: 1px; background: currentColor; }
 .sm-checkbox::after { width: 8px; height: 4px; border-left: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: translateY(-1px) rotate(-45deg); }
@@ -364,35 +307,34 @@ window.__ModuleLoader__.load({
       return new URL(relative, document.baseURI).pathname;
     }
 
-    async function getJson(routePath) {
-      const response = await fetch(apiUrl(routePath), { cache: 'no-store' });
+    async function requestJson(routePath, init) {
+      const response = await fetch(apiUrl(routePath), { cache: 'no-store', ...init });
       const body = await response.json().catch(() => null);
+      return { response, body };
+    }
+
+    async function getJson(routePath) {
+      const { response, body } = await requestJson(routePath);
       if (!response.ok || !body || body.ok !== true) throw new Error(body?.error ?? `HTTP ${response.status}`);
       return body;
     }
 
     async function postBody(routePath, payload) {
-      const response = await fetch(apiUrl(routePath), {
+      const { response, body } = await requestJson(routePath, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
-        cache: 'no-store',
       });
-      const body = await response.json().catch(() => null);
       if (!response.ok || !body) throw new Error(body?.error ?? `HTTP ${response.status}`);
       return body;
     }
 
     async function postJson(routePath, payload) {
       const body = await postBody(routePath, payload);
-      // A per-id outcome list is the only shape this page can report; anything
-      // else means the request failed before it reached the ids, and reading it
-      // as "0 succeeded, 0 failed" would show a failed call as a clean no-op.
       if (!Array.isArray(body.results)) throw new Error(body.error ?? 'malformed-response');
       return body;
     }
 
-    /** `locale` is the DSH language id, so dates follow the UI, not the browser. */
     function fmtDate(value, locale) {
       if (value === null || value === undefined) return '—';
       const date = new Date(typeof value === 'number' ? value : String(value));
@@ -417,24 +359,23 @@ window.__ModuleLoader__.load({
       return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
     }
 
-    /** DSH's shipped search-outline artwork (regular 1px stroke, 16px box). */
+    function strokeIcon(size, paths) {
+      const path = (d) => h('path', { d, stroke: 'currentColor', vectorEffect: 'non-scaling-stroke' });
+      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', strokeWidth: 1, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+        ...paths.map(path));
+    }
+
     function SearchIcon({ size = 14 }) {
-      const path = (d) => h('path', { d, stroke: 'currentColor', vectorEffect: 'non-scaling-stroke' });
-      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', strokeWidth: 1, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-        path('M6.58727 11.8586C9.55061 11.8586 11.9529 9.45637 11.9529 6.49304C11.9529 3.5297 9.55061 1.12744 6.58727 1.12744C3.62394 1.12744 1.22168 3.5297 1.22168 6.49304C1.22168 9.45637 3.62394 11.8586 6.58727 11.8586Z'),
-        path('M10.2991 10.3933L14.7783 14.8725'));
+      return strokeIcon(size, [
+        'M6.58727 11.8586C9.55061 11.8586 11.9529 9.45637 11.9529 6.49304C11.9529 3.5297 9.55061 1.12744 6.58727 1.12744C3.62394 1.12744 1.22168 3.5297 1.22168 6.49304C1.22168 9.45637 3.62394 11.8586 6.58727 11.8586Z',
+        'M10.2991 10.3933L14.7783 14.8725',
+      ]);
     }
 
-    /** DSH's shipped close-outline artwork. */
     function CloseIcon({ size = 14 }) {
-      const path = (d) => h('path', { d, stroke: 'currentColor', vectorEffect: 'non-scaling-stroke' });
-      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', strokeWidth: 1, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-        path('M2.5 2.5L13.5 13.5'),
-        path('M13.5 2.5L2.5 13.5'));
+      return strokeIcon(size, ['M2.5 2.5L13.5 13.5', 'M13.5 2.5L2.5 13.5']);
     }
 
-    // Match the nine cubics and closing line of the stock arrow. Matching path
-    // commands lets Chromium interpolate the actual strokes, not swap two icons.
     function refreshStem(x1, y1, x2, y2) {
       const point = (t) => [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t].map(n => n.toFixed(3)).join(' ');
       let d = 'M' + point(0);
@@ -459,7 +400,6 @@ window.__ModuleLoader__.load({
       async function finish(ok) {
         try {
           if (turn && active) {
-            // Stop at the next neutral angle, even on a cache-fast response.
             turn.effect.updateTiming({ iterations: Math.floor((turn.currentTime ?? 0) / turnMs) + 1 });
             await turn.finished;
           }
@@ -489,17 +429,13 @@ window.__ModuleLoader__.load({
       return { finish, cancel };
     }
 
-    /** DSH's shipped refresh-outline artwork. */
     function RefreshIcon({ size = 13 }) {
-      const path = (d) => h('path', { d, stroke: 'currentColor', vectorEffect: 'non-scaling-stroke' });
-      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', strokeWidth: 1, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-        path('M14.5001 8C14.5 9.28552 14.1188 10.5422 13.4045 11.611C12.6903 12.6799 11.6752 13.5129 10.4875 14.0049C9.29982 14.4968 7.99295 14.6255 6.73212 14.3747C5.4713 14.124 4.31314 13.505 3.4041 12.596C2.49514 11.687 1.87614 10.5288 1.62537 9.26798C1.37459 8.00716 1.50331 6.70028 1.99525 5.51261C2.48719 4.32494 3.32025 3.30981 4.3891 2.59557C5.45795 1.88134 6.71458 1.50008 8.0001 1.5C9.9001 1.5 11.7001 2.3 13.0001 3.6L14.5001 5.1'),
-        path('M14.4999 1.5L14.4999 5.1L10.8999 5.1'));
+      return strokeIcon(size, [
+        'M14.5001 8C14.5 9.28552 14.1188 10.5422 13.4045 11.611C12.6903 12.6799 11.6752 13.5129 10.4875 14.0049C9.29982 14.4968 7.99295 14.6255 6.73212 14.3747C5.4713 14.124 4.31314 13.505 3.4041 12.596C2.49514 11.687 1.87614 10.5288 1.62537 9.26798C1.37459 8.00716 1.50331 6.70028 1.99525 5.51261C2.48719 4.32494 3.32025 3.30981 4.3891 2.59557C5.45795 1.88134 6.71458 1.50008 8.0001 1.5C9.9001 1.5 11.7001 2.3 13.0001 3.6L14.5001 5.1',
+        'M14.4999 1.5L14.4999 5.1L10.8999 5.1',
+      ]);
     }
 
-    // "星尘轻散": the selected rows dissolve into the pixels that were already
-    // painted in them, then the remaining rows close the gap. Hold, dissolve
-    // and settle are the approved timings; the dust layer uses 200 motes.
     const STARDUST = { hold: 100, dissolve: 840, settle: 220, seed: 0x51a9d0 };
     const STARDUST_TAU = Math.PI * 2;
 
@@ -530,10 +466,6 @@ window.__ModuleLoader__.load({
       const cached = starColorCache.get(key);
       if (cached !== undefined) return cached;
       let color;
-      // getComputedStyle serializes ordinary theme colors as rgb()/rgba().
-      // Opaque rgb and fully transparent colors can be read directly; anything
-      // else (alpha, color(), named colors) keeps the canvas parser so the
-      // bytes stay identical.
       const opaque = /^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/.exec(key);
       const clear = /^rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*0(?:\.0+)?\s*\)$/.test(key);
       if (opaque) {
@@ -560,6 +492,13 @@ window.__ModuleLoader__.load({
       return color;
     }
 
+    function starWarmColor() {
+      if (starColorContext) return;
+      const probe = 'rgba(1, 2, 3, 0.5)';
+      starColor(probe);
+      starColorCache.delete(probe);
+    }
+
     function starComposite(top, bottom) {
       const a = top[3];
       return [
@@ -570,10 +509,11 @@ window.__ModuleLoader__.load({
       ];
     }
 
-    function starResolveBackground(element) {
+    function starResolveBackground(element, styleCache) {
       const layers = [];
       for (let node = element; node; node = node.parentElement) {
-        const color = starColor(getComputedStyle(node).backgroundColor);
+        const cs = styleFor(styleCache, node);
+        const color = starColor(cs.backgroundColor);
         if (color[3] > 0) layers.push(color);
         if (color[3] >= 0.999) break;
       }
@@ -583,8 +523,6 @@ window.__ModuleLoader__.load({
     }
 
     function starPalette(background) {
-      // Pale white dust would disappear on the light theme; use a cool slate
-      // dust and accent there instead.
       const luminance = 0.2126 * background[0] + 0.7152 * background[1] + 0.0722 * background[2];
       if (luminance > 145) {
         return { dust: [92, 116, 150], accent: [98, 122, 158], dustAlpha: 1.12 };
@@ -607,26 +545,48 @@ window.__ModuleLoader__.load({
       return !value || value === 'transparent' || /^rgba?\([^)]*,\s*0(?:\.0+)?\s*\)$/.test(value);
     }
 
-    /**
-     * Redraw one row's content into a 1x canvas so its ink can be sampled.
-     * The DSH page CSP does not allow SVG documents as images, so a DOM
-     * snapshot via foreignObject is not available; this text walk is. The
-     * live row is not modified.
-     */
-    function starCaptureRow(row, originX, originY, width, height, background) {
+    function styleFor(cache, node) {
+      if (!cache) return getComputedStyle(node);
+      let style = cache.get(node);
+      if (!style) {
+        style = getComputedStyle(node);
+        cache.set(node, style);
+      }
+      return style;
+    }
+
+    function starCaptureRow(row, originX, originY, width, height, background, view, styleCache) {
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, width);
       canvas.height = Math.max(1, height);
       const g = canvas.getContext('2d', { willReadFrequently: true });
       if (!g) return null;
+      const cache = styleCache || view?.styles;
+      const styleOf = (element) => {
+        if (!cache) return getComputedStyle(element);
+        let style = cache.get(element);
+        if (!style) {
+          style = getComputedStyle(element);
+          cache.set(element, style);
+        }
+        return style;
+      };
       g.fillStyle = 'rgb(' + Math.round(background[0]) + ',' + Math.round(background[1]) + ',' + Math.round(background[2]) + ')';
       g.fillRect(0, 0, canvas.width, canvas.height);
+      const visLeft = view ? Math.max(originX, Math.ceil(view.left)) : originX;
+      const visTop = view ? Math.max(originY, Math.ceil(view.top)) : originY;
+      const visRight = view ? Math.min(originX + width, Math.floor(view.right)) : originX + width;
+      const visBottom = view ? Math.min(originY + height, Math.floor(view.bottom)) : originY + height;
+      if (visRight <= visLeft || visBottom <= visTop) return null;
 
-      // The selection checkbox is appearance:none with a pseudo-element tick.
       const box = row.querySelector('.sm-checkbox');
       if (box) {
+        g.save();
+        g.beginPath();
+        g.rect(visLeft - originX, visTop - originY, visRight - visLeft, visBottom - visTop);
+        g.clip();
         const r = box.getBoundingClientRect();
-        const cs = getComputedStyle(box);
+        const cs = styleOf(box);
         const bx = r.left - originX;
         const by = r.top - originY;
         const radius = parseFloat(cs.borderTopLeftRadius) || 4;
@@ -660,6 +620,7 @@ window.__ModuleLoader__.load({
           g.stroke();
           g.restore();
         }
+        g.restore();
       }
 
       const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
@@ -670,15 +631,15 @@ window.__ModuleLoader__.load({
         if (!text || !text.trim()) continue;
         const parent = node.parentElement;
         if (!parent || parent.closest('script, style')) continue;
-        const cs = getComputedStyle(parent);
+        const cs = styleOf(parent);
         if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
 
-        let clipLeft = originX;
-        let clipTop = originY;
-        let clipRight = originX + width;
-        let clipBottom = originY + height;
+        let clipLeft = visLeft;
+        let clipTop = visTop;
+        let clipRight = visRight;
+        let clipBottom = visBottom;
         for (let ancestor = parent; ancestor && ancestor !== row; ancestor = ancestor.parentElement) {
-          const acs = getComputedStyle(ancestor);
+          const acs = styleOf(ancestor);
           if (acs.overflowX !== 'visible' || acs.overflowY !== 'visible') {
             const ar = ancestor.getBoundingClientRect();
             clipLeft = Math.max(clipLeft, ar.left);
@@ -704,6 +665,7 @@ window.__ModuleLoader__.load({
         const ascent = Number.isFinite(metrics.fontBoundingBoxAscent) ? metrics.fontBoundingBoxAscent : parseFloat(cs.fontSize) * 0.8;
         const descent = Number.isFinite(metrics.fontBoundingBoxDescent) ? metrics.fontBoundingBoxDescent : parseFloat(cs.fontSize) * 0.2;
         let lastBaseline = null;
+        const oneWay = cs.whiteSpace === 'nowrap' && !/[\u0590-\u08FF\u202A-\u202E]/.test(text);
         for (let i = 0; i < text.length;) {
           const step = text.codePointAt(i) > 0xFFFF ? 2 : 1;
           const ch = text.slice(i, i + step);
@@ -713,14 +675,13 @@ window.__ModuleLoader__.load({
           const r = range.getBoundingClientRect();
           i += step;
           if (r.width <= 0 || r.height <= 0) continue;
+          if (r.left >= clipRight && oneWay && lastBaseline !== null) break;
           if (r.right <= clipLeft || r.left >= clipRight || r.bottom <= clipTop || r.top >= clipBottom) continue;
           const baseline = r.top - originY + (r.height - (ascent + descent)) / 2 + ascent;
           g.fillText(ch, r.left - originX, baseline);
           lastBaseline = baseline;
         }
 
-        // text-overflow: ellipsis is drawn by the browser, not by a text node.
-        // Add its ink when the element is actually truncated.
         if (cs.textOverflow === 'ellipsis' && parent.scrollWidth > parent.clientWidth + 1 && lastBaseline !== null) {
           const ellipsis = g.measureText('…').width;
           const ex = clipRight - originX - ellipsis;
@@ -736,16 +697,21 @@ window.__ModuleLoader__.load({
       const bgR = Math.round(background[0]);
       const bgG = Math.round(background[1]);
       const bgB = Math.round(background[2]);
-      const ink = [];
-      for (let i = 0; i < data.length; i += 4) {
+      const total = canvas.width * canvas.height;
+      const ink = new Int32Array(total);
+      let inkCount = 0;
+      for (let pixel = 0, i = 0; pixel < total; pixel++, i += 4) {
         const r = data[i];
         const gg = data[i + 1];
         const b = data[i + 2];
         const diff = Math.max(Math.abs(r - bgR), Math.abs(gg - bgG), Math.abs(b - bgB));
-        if (diff >= 13) ink.push(i >> 2);
+        if (diff >= 13) ink[inkCount++] = pixel;
       }
-      return { ink: Int32Array.from(ink), pixels: data, width: canvas.width, height: canvas.height };
+      return { ink: inkCount === total ? ink : ink.slice(0, inkCount), pixels: data, width: canvas.width, height: canvas.height };
     }
+
+    const STAR_UNIT = new Float64Array(256);
+    for (let i = 0; i < 256; i++) STAR_UNIT[i] = i / 255;
 
     function starBuildParticles(sampleData) {
       const ink = sampleData.ink;
@@ -753,81 +719,55 @@ window.__ModuleLoader__.load({
       const sw = sampleData.width;
       const sh = sampleData.height;
       const count = ink.length;
-      // Keep double precision here. WebGL converts to float32 when it packs
-      // its vertex buffer; the Canvas2D fallback does JS math on these values
-      // and must reproduce the original particle positions bit for bit.
       const core = new Float64Array(count * 13);
       const dust = new Float64Array(200 * 13);
       if (count === 0) return { core, dust, coreCount: 0, dustCount: 0 };
-      const rng = starRng(STARDUST.seed);
+      let state = STARDUST.seed | 0;
+      let t = 0;
       const hold = STARDUST.hold;
       const dissolve = STARDUST.dissolve;
       for (let i = 0; i < count; i++) {
-        const pixel = ink[i];
-        const x = pixel % sw;
-        const y = (pixel - x) / sw;
-        const p4 = pixel * 4;
-        const xNorm = (x + 0.5) / sw;
-        const yNorm = (y + 0.5) / sh;
-        const q0 = rng();
-        const q1 = rng();
-        const q2 = rng();
-        const q3 = rng();
-        const q4 = rng();
-        const q5 = rng();
-        const q6 = rng();
-        const q7 = rng();
+        const pixel = ink[i], x = pixel % sw, y = (pixel - x) / sw, p4 = pixel << 2;
+        const xNorm = (x + 0.5) / sw, yNorm = (y + 0.5) / sh;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q0 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q1 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q2 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q3 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q4 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q5 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q6 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q7 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
         const dn = starClamp01((1 - xNorm) * 0.82 + (1 - yNorm) * 0.16 + (q0 - 0.5) * 0.20);
         const delay = hold + dn * dissolve * 0.62;
         const life = Math.min(360 + q1 * 220, hold + dissolve - delay - 6);
         const o = i * 13;
-        // Stored as doubles: the 2D fallback does its own JS math on these
-        // values, while WebGL rounds them to float32 when packing vertices.
-        core[o] = x + 0.5;
-        core[o + 1] = y + 0.5;
-        core[o + 2] = pixels[p4] / 255;
-        core[o + 3] = pixels[p4 + 1] / 255;
-        core[o + 4] = pixels[p4 + 2] / 255;
-        core[o + 5] = delay;
-        core[o + 6] = life;
-        core[o + 7] = 22 + q2 * 68 + (1 - xNorm) * 34;
-        core[o + 8] = 8 + q3 * 46 + (1 - yNorm) * 9;
-        core[o + 9] = 4 + q4 * 14;
-        core[o + 10] = q5 * STARDUST_TAU;
-        core[o + 11] = 3.4 + q6 * 2.8;
-        core[o + 12] = 0.18 + q7 * 0.36;
+        core[o] = x + 0.5; core[o + 1] = y + 0.5;
+        core[o + 2] = STAR_UNIT[pixels[p4]]; core[o + 3] = STAR_UNIT[pixels[p4 + 1]]; core[o + 4] = STAR_UNIT[pixels[p4 + 2]];
+        core[o + 5] = delay; core[o + 6] = life;
+        core[o + 7] = 22 + q2 * 68 + (1 - xNorm) * 34; core[o + 8] = 8 + q3 * 46 + (1 - yNorm) * 9;
+        core[o + 9] = 4 + q4 * 14; core[o + 10] = q5 * STARDUST_TAU; core[o + 11] = 3.4 + q6 * 2.8; core[o + 12] = 0.18 + q7 * 0.36;
       }
       for (let i = 0; i < 200; i++) {
-        const pixel = ink[Math.floor(rng() * count)];
-        const x = pixel % sw;
-        const y = (pixel - x) / sw;
-        const xNorm = (x + 0.5) / sw;
-        const q0 = rng();
-        const q1 = rng();
-        const q2 = rng();
-        const q3 = rng();
-        const q4 = rng();
-        const q5 = rng();
-        const q6 = rng();
-        const q7 = rng();
-        const q8 = rng();
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        const pixel = ink[Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * count)];
+        const x = pixel % sw, y = (pixel - x) / sw, xNorm = (x + 0.5) / sw;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q0 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q1 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q2 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q3 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q4 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q5 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q6 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q7 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        state = (state + 0x6D2B79F5) | 0; t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; const q8 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
         const dn = starClamp01((1 - xNorm) * 0.8 + (q0 - 0.5) * 0.42);
         const delay = hold + dn * dissolve * 0.56;
         const life = Math.min(420 + q1 * 260, hold + dissolve - delay - 6);
         const o = i * 13;
-        dust[o] = x + 0.5 + (q2 - 0.5) * 4;
-        dust[o + 1] = y + 0.5 + (q3 - 0.5) * 3;
-        dust[o + 2] = 0.072 + q4 * 0.10;
-        dust[o + 3] = 0;
-        dust[o + 4] = 0;
-        dust[o + 5] = delay;
-        dust[o + 6] = life;
-        dust[o + 7] = 32 + q4 * 96 + (1 - xNorm) * 30;
-        dust[o + 8] = 12 + q5 * 52;
-        dust[o + 9] = 6 + q6 * 18;
-        dust[o + 10] = q7 * STARDUST_TAU;
-        dust[o + 11] = 3.1 + q8 * 2.6;
-        dust[o + 12] = 3.2 + q2 * 7.4;
+        dust[o] = x + 0.5 + (q2 - 0.5) * 4; dust[o + 1] = y + 0.5 + (q3 - 0.5) * 3;
+        dust[o + 2] = 0.072 + q4 * 0.10; dust[o + 3] = 0; dust[o + 4] = 0; dust[o + 5] = delay; dust[o + 6] = life;
+        dust[o + 7] = 32 + q4 * 96 + (1 - xNorm) * 30; dust[o + 8] = 12 + q5 * 52; dust[o + 9] = 6 + q6 * 18;
+        dust[o + 10] = q7 * STARDUST_TAU; dust[o + 11] = 3.1 + q8 * 2.6; dust[o + 12] = 3.2 + q2 * 7.4;
       }
       return { core, dust, coreCount: count, dustCount: 200 };
     }
@@ -937,8 +877,6 @@ window.__ModuleLoader__.load({
       const program = gl.createProgram();
       gl.attachShader(program, vs);
       gl.attachShader(program, fs);
-      // Shared locations for both particle programs: the interleaved buffer is
-      // bound once and serves both draws without re-reading attributes.
       gl.bindAttribLocation(program, 0, 'aPos');
       gl.bindAttribLocation(program, 1, 'aColor');
       gl.bindAttribLocation(program, 2, 'aParams');
@@ -953,7 +891,11 @@ window.__ModuleLoader__.load({
       return program;
     }
 
-    function starGlRenderer(canvas, rows, width, height, scale, palette) {
+    let starGlPool = null;
+
+    function starCreateGlEngine() {
+      if (typeof document === 'undefined') return null;
+      const canvas = document.createElement('canvas');
       let gl = null;
       try {
         gl = canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true, powerPreference: 'high-performance' });
@@ -964,19 +906,98 @@ window.__ModuleLoader__.load({
         try { gl = canvas.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true }); } catch (error) { gl = null; }
       }
       if (!gl) return null;
-      const maxPoint = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE);
+      let maxPoint = null;
+      try { maxPoint = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE); } catch (error) { maxPoint = null; }
       if (!maxPoint || maxPoint[1] < 64) {
-        const lose = gl.getExtension('WEBGL_lose_context');
-        if (lose) lose.loseContext();
+        try {
+          const lose = gl.getExtension('WEBGL_lose_context');
+          if (lose) lose.loseContext();
+        } catch (error) {}
         return null;
       }
-      const coreProgram = starProgram(gl, STARDUST_CORE_VERTEX, STARDUST_CORE_FRAGMENT);
-      const dustProgram = starProgram(gl, STARDUST_DUST_VERTEX, STARDUST_DUST_FRAGMENT);
+      let coreProgram = null;
+      let dustProgram = null;
+      try {
+        coreProgram = starProgram(gl, STARDUST_CORE_VERTEX, STARDUST_CORE_FRAGMENT);
+        dustProgram = starProgram(gl, STARDUST_DUST_VERTEX, STARDUST_DUST_FRAGMENT);
+      } catch (error) {
+        coreProgram = null;
+        dustProgram = null;
+      }
       if (!coreProgram || !dustProgram) {
-        if (coreProgram) gl.deleteProgram(coreProgram);
-        if (dustProgram) gl.deleteProgram(dustProgram);
+        try {
+          if (coreProgram) gl.deleteProgram(coreProgram);
+          if (dustProgram) gl.deleteProgram(dustProgram);
+        } catch (error) {}
         return null;
       }
+      const engine = {
+        canvas, gl, coreProgram, dustProgram,
+        buffer: gl.createBuffer(),
+        coreTime: gl.getUniformLocation(coreProgram, 'uTime'),
+        coreRes: gl.getUniformLocation(coreProgram, 'uRes'),
+        coreDpr: gl.getUniformLocation(coreProgram, 'uDpr'),
+        coreAccent: gl.getUniformLocation(coreProgram, 'uAccent'),
+        dustTime: gl.getUniformLocation(dustProgram, 'uTime'),
+        dustRes: gl.getUniformLocation(dustProgram, 'uRes'),
+        dustDpr: gl.getUniformLocation(dustProgram, 'uDpr'),
+        dustColor: gl.getUniformLocation(dustProgram, 'uColor'),
+        lost: false,
+        pooled: false,
+        busy: false,
+      };
+      canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); engine.lost = true; }, false);
+      return engine;
+    }
+
+    function starDropGl(engine) {
+      if (!engine) return;
+      if (starGlPool === engine) starGlPool = null;
+      engine.pooled = false;
+      try {
+        engine.busy = false;
+        if (engine.buffer) engine.gl.deleteBuffer(engine.buffer);
+        if (engine.coreProgram) engine.gl.deleteProgram(engine.coreProgram);
+        if (engine.dustProgram) engine.gl.deleteProgram(engine.dustProgram);
+        const lose = engine.gl.getExtension('WEBGL_lose_context');
+        if (lose) lose.loseContext();
+      } catch (error) {}
+    }
+
+    function starPrepareGl() {
+      if (typeof document === 'undefined') return;
+      if (starGlPool && !starGlPool.lost && !starGlPool.busy) return;
+      if (starGlPool && starGlPool.lost) starDropGl(starGlPool);
+      if (starGlPool) return;
+      const engine = starCreateGlEngine();
+      if (engine) {
+        engine.pooled = true;
+        starGlPool = engine;
+      }
+    }
+
+    function starAcquireGl() {
+      if (starGlPool && !starGlPool.lost && !starGlPool.busy) {
+        starGlPool.busy = true;
+        return starGlPool;
+      }
+      if (starGlPool && starGlPool.lost) starDropGl(starGlPool);
+      const extra = starCreateGlEngine();
+      if (!extra) return null;
+      extra.busy = true;
+      if (!starGlPool) {
+        extra.pooled = true;
+        starGlPool = extra;
+      }
+      return extra;
+    }
+
+    function starGlRenderer(engine, rows, width, height, scale, palette) {
+      const canvas = engine.canvas;
+      const gl = engine.gl;
+      if (engine.lost || gl.isContextLost()) return null;
+      const coreProgram = engine.coreProgram;
+      const dustProgram = engine.dustProgram;
 
       let coreCount = 0;
       let dustCount = 0;
@@ -984,13 +1005,8 @@ window.__ModuleLoader__.load({
         coreCount += row.particles.coreCount;
         dustCount += row.particles.dustCount;
       }
-      // Dust vertices first so the draw order (additive dust, then core ink)
-      // is unchanged. Both programs share the same attribute locations, so one
-      // interleaved buffer and one attribute setup serve both draws.
       const data = new Float32Array((dustCount + coreCount) * 13);
       let offset = 0;
-      // Particles are kept in row-local double precision (shared with 2D).
-      // Apply each row's viewport offset only while packing float32 vertices.
       for (const row of rows) {
         const dust = row.particles.dust;
         const count = row.particles.dustCount;
@@ -1016,7 +1032,7 @@ window.__ModuleLoader__.load({
           for (let k = 2; k < 13; k++) data[offset++] = core[src + k];
         }
       }
-      const buffer = gl.createBuffer();
+      const buffer = engine.buffer || gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0);
@@ -1032,25 +1048,22 @@ window.__ModuleLoader__.load({
       gl.clearColor(0, 0, 0, 0);
       gl.enable(gl.BLEND);
 
-      const coreTime = gl.getUniformLocation(coreProgram, 'uTime');
-      const dustTime = gl.getUniformLocation(dustProgram, 'uTime');
+      const coreTime = engine.coreTime;
+      const dustTime = engine.dustTime;
       gl.useProgram(coreProgram);
-      gl.uniform2f(gl.getUniformLocation(coreProgram, 'uRes'), width, height);
-      gl.uniform1f(gl.getUniformLocation(coreProgram, 'uDpr'), scale);
-      gl.uniform3f(gl.getUniformLocation(coreProgram, 'uAccent'), palette.accent[0] / 255, palette.accent[1] / 255, palette.accent[2] / 255);
+      gl.uniform2f(engine.coreRes, width, height);
+      gl.uniform1f(engine.coreDpr, scale);
+      gl.uniform3f(engine.coreAccent, palette.accent[0] / 255, palette.accent[1] / 255, palette.accent[2] / 255);
       gl.useProgram(dustProgram);
-      gl.uniform2f(gl.getUniformLocation(dustProgram, 'uRes'), width, height);
-      gl.uniform1f(gl.getUniformLocation(dustProgram, 'uDpr'), scale);
-      gl.uniform3f(gl.getUniformLocation(dustProgram, 'uColor'), palette.dust[0] / 255, palette.dust[1] / 255, palette.dust[2] / 255);
+      gl.uniform2f(engine.dustRes, width, height);
+      gl.uniform1f(engine.dustDpr, scale);
+      gl.uniform3f(engine.dustColor, palette.dust[0] / 255, palette.dust[1] / 255, palette.dust[2] / 255);
 
-      let lost = false;
-      const onLost = (event) => { event.preventDefault(); lost = true; };
-      canvas.addEventListener('webglcontextlost', onLost, false);
-
+      let released = false;
       return {
-        get lost() { return lost; },
+        get lost() { return engine.lost; },
         render(time) {
-          if (lost || gl.isContextLost()) return;
+          if (engine.lost || gl.isContextLost()) return;
           gl.clear(gl.COLOR_BUFFER_BIT);
           if (dustCount > 0) {
             gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE);
@@ -1066,13 +1079,11 @@ window.__ModuleLoader__.load({
           }
         },
         dispose() {
+          if (released) return;
+          released = true;
           try {
-            canvas.removeEventListener('webglcontextlost', onLost, false);
-            gl.deleteBuffer(buffer);
-            gl.deleteProgram(coreProgram);
-            gl.deleteProgram(dustProgram);
-            const lose = gl.getExtension('WEBGL_lose_context');
-            if (lose) lose.loseContext();
+            engine.busy = false;
+            if (!engine.pooled) starDropGl(engine);
           } catch (error) {}
         },
       };
@@ -1191,155 +1202,276 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /**
-     * Play the "星尘轻散" exit on the rows whose ids are given. Resolves after
-     * the particles and row collapse finish, or immediately for reduced
-     * motion, a hidden page, or a missing table. It never mutates the items:
-     * the caller removes the ids from its list when the promise settles.
-     * An aborted signal stops the exit and restores the rows it touched.
-     */
+    // An aborted signal stops the exit and restores the rows it touched.
+    const CLIP_OVERFLOW = /^(auto|scroll|hidden|clip)$/;
+
+    function viewClip(table, left, top, right, bottom) {
+      const view = { left, top, right, bottom };
+      for (let node = table.parentElement; node && node !== document.body; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        const clipX = CLIP_OVERFLOW.test(style.overflowX);
+        const clipY = CLIP_OVERFLOW.test(style.overflowY);
+        if (!clipX && !clipY) continue;
+        const rect = node.getBoundingClientRect();
+        if (clipX) { view.left = Math.max(view.left, rect.left); view.right = Math.min(view.right, rect.right); }
+        if (clipY) { view.top = Math.max(view.top, rect.top); view.bottom = Math.min(view.bottom, rect.bottom); }
+      }
+      return view;
+    }
+
+    let starPrepared = null;
+
+    function stopPrepared(prep) {
+      if (!prep) return;
+      prep.cancelled = true;
+      if (prep.raf && typeof cancelAnimationFrame === 'function') {
+        try { cancelAnimationFrame(prep.raf); } catch (error) {}
+      }
+      if (prep.timer && typeof clearTimeout === 'function') clearTimeout(prep.timer);
+    }
+
+    function starCancelPrepared(owner) {
+      if (owner && starPrepared !== owner) return;
+      stopPrepared(starPrepared);
+      starPrepared = null;
+    }
+
+    function schedulePrepared(get, cancel, prep, entryAt) {
+      const schedule = () => {
+        if (get() !== prep || prep.cancelled || prep.complete) return;
+        const step = () => {
+          prep.raf = 0;
+          prep.timer = 0;
+          if (get() !== prep || prep.cancelled) return;
+          try {
+            if (prep.next < prep.entries.length) entryAt(prep, prep.next++);
+            prep.complete = prep.next >= prep.entries.length;
+          } catch (error) {
+            cancel(prep);
+            return;
+          }
+          if (!prep.complete) schedule();
+        };
+        if (typeof window.requestAnimationFrame === 'function') prep.raf = window.requestAnimationFrame(step);
+        else if (typeof setTimeout === 'function') prep.timer = setTimeout(step, 16);
+      };
+      schedule();
+    }
+
+    function beginPrepared(get, cancel, set, create, entryAt, table, ids) {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return;
+      if (!table || !table.isConnected || ids.length === 0) return;
+      const key = ids.join('\u0001');
+      const current = get();
+      if (current && !current.cancelled && current.table === table && current.key === key) return;
+      cancel();
+      let prep = null;
+      try { prep = create(table, ids); } catch (error) { return; }
+      if (!prep) return;
+      set(prep);
+      schedulePrepared(get, cancel, prep, entryAt);
+    }
+
+    function starCreatePreparation(table, ids) {
+      const wanted = new Set(ids);
+      const rowNodes = Array.from(table.querySelectorAll('.sm-row-body'))
+        .filter((node) => wanted.has(node.getAttribute('data-session-id')));
+      if (rowNodes.length === 0) return null;
+      const tableRect = table.getBoundingClientRect();
+      const styleCache = new Map();
+      const tableBackground = starResolveBackground(table, styleCache);
+      const palette = starPalette(tableBackground);
+      const padLeft = 28;
+      const padTop = 96;
+      const padRight = 180;
+      const padBottom = 24;
+      const rawView = viewClip(table, 0, 0, window.innerWidth, window.innerHeight);
+      const view = {
+        left: Math.ceil(rawView.left), top: Math.ceil(rawView.top),
+        right: Math.floor(rawView.right), bottom: Math.floor(rawView.bottom),
+      };
+      view.styles = styleCache;
+      const canvasLeft = Math.max(Math.floor(tableRect.left - padLeft), view.left);
+      const canvasTop = Math.max(Math.floor(tableRect.top - padTop), view.top);
+      const width = Math.min(Math.ceil(tableRect.right + padRight), view.right) - canvasLeft;
+      const height = Math.min(Math.ceil(tableRect.bottom + padBottom), view.bottom) - canvasTop;
+      if (width <= 0 || height <= 0) return null;
+      const geometry = [];
+      for (const node of rowNodes) {
+        const rect = node.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        geometry.push({ node, rect });
+      }
+      const styles = geometry.map((item) => styleFor(styleCache, item.node));
+      const entries = [];
+      for (let gi = 0; gi < geometry.length; gi++) {
+        const node = geometry[gi].node;
+        const rect = geometry[gi].rect;
+        const style = styles[gi];
+        const rawBackground = starColor(style.backgroundColor);
+        const background = starComposite(rawBackground, tableBackground);
+        const borderRaw = starColor(style.borderTopColor);
+        const border = starComposite(borderRaw, background);
+        const originX = Math.floor(rect.left);
+        const originY = Math.floor(rect.top);
+        entries.push({
+          node: node,
+          rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
+          originX: originX,
+          originY: originY,
+          sampleWidth: Math.ceil(rect.right) - originX,
+          sampleHeight: Math.ceil(rect.bottom) - originY,
+          background: background,
+          border: border,
+          paddingTop: parseFloat(style.paddingTop) || 0,
+          paddingBottom: parseFloat(style.paddingBottom) || 0,
+          borderWidth: parseFloat(style.borderTopWidth) || 0,
+          savedStyle: node.style.cssText,
+          done: false,
+          particles: null,
+        });
+      }
+      return {
+        table: table,
+        key: ids.join('\u0001'),
+        rowNodes: rowNodes,
+        tableRect: { left: tableRect.left, top: tableRect.top, right: tableRect.right, bottom: tableRect.bottom },
+        view: view,
+        tableBackground: tableBackground,
+        palette: palette,
+        canvasLeft: canvasLeft,
+        canvasTop: canvasTop,
+        width: width,
+        height: height,
+        entries: entries,
+        next: 0,
+        complete: false,
+        cancelled: false,
+        raf: 0,
+        timer: 0,
+      };
+    }
+
+    function starPrepareEntry(prep, index) {
+      const entry = prep.entries[index];
+      entry.done = true;
+      if (!entry.node.isConnected) return;
+      const { node, originX, originY, sampleWidth, sampleHeight, background } = entry;
+      const view = prep.view;
+      const sampleData = starCaptureRow(node, originX, originY, sampleWidth, sampleHeight, background, view);
+      if (!sampleData || sampleData.ink.length === 0) return;
+      entry.particles = starBuildParticles(sampleData);
+    }
+
+    function starPreparedUsable(prep, table, ids) {
+      if (!prep || prep.cancelled || prep.table !== table || prep.key !== ids.join('\u0001') || !table.isConnected) return false;
+      const rect = table.getBoundingClientRect(), t = prep.tableRect;
+      if (rect.left !== t.left || rect.top !== t.top || rect.right !== t.right || rect.bottom !== t.bottom) return false;
+      const rawView = viewClip(table, 0, 0, window.innerWidth, window.innerHeight), v = prep.view;
+      if (Math.ceil(rawView.left) !== v.left || Math.ceil(rawView.top) !== v.top
+        || Math.floor(rawView.right) !== v.right || Math.floor(rawView.bottom) !== v.bottom) return false;
+      for (const node of prep.rowNodes) if (!node.isConnected || !table.contains(node)) return false;
+      for (const entry of prep.entries) {
+        const live = entry.node.getBoundingClientRect(), e = entry.rect;
+        if (live.left !== e.left || live.top !== e.top || live.right !== e.right || live.bottom !== e.bottom || live.width !== e.width || live.height !== e.height) return false;
+        if (entry.node.style.cssText !== entry.savedStyle) return false;
+      }
+      return true;
+    }
+
+    function starTakePreparation(table, ids) {
+      const cached = starPrepared;
+      if (starPreparedUsable(cached, table, ids)) {
+        starPrepared = null;
+        stopPrepared(cached);
+        for (let i = cached.next; i < cached.entries.length; i++) {
+          if (!cached.entries[i].done) starPrepareEntry(cached, i);
+        }
+        cached.next = cached.entries.length;
+        cached.complete = true;
+        return cached;
+      }
+      starCancelPrepared();
+      const prep = starCreatePreparation(table, ids);
+      if (!prep) return null;
+      for (let i = 0; i < prep.entries.length; i++) starPrepareEntry(prep, i);
+      prep.next = prep.entries.length;
+      prep.complete = true;
+      return prep;
+    }
+
+    function starPrepareStardust(table, ids) {
+      beginPrepared(() => starPrepared, starCancelPrepared, (prep) => { starPrepared = prep; }, starCreatePreparation, starPrepareEntry, table, ids);
+    }
+
     function runStardustExit(table, ids, signal) {
       return new Promise((resolve) => {
-        if (!table || !table.isConnected || ids.length === 0 || signal?.aborted) {
-          resolve();
-          return;
-        }
-        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          resolve();
-          return;
-        }
-        if (document.hidden) {
-          resolve();
-          return;
-        }
+        if (!table || !table.isConnected || ids.length === 0 || signal?.aborted) return resolve();
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return resolve();
+        if (document.hidden) return resolve();
         const wanted = new Set(ids);
         const rowNodes = Array.from(table.querySelectorAll('.sm-row-body'))
           .filter((node) => wanted.has(node.getAttribute('data-session-id')));
-        if (rowNodes.length === 0) {
-          resolve();
-          return;
-        }
+        if (rowNodes.length === 0) return resolve();
         const lastBatch = rowNodes.length === table.querySelectorAll('.sm-row-body').length;
         const reserve = lastBatch ? table.querySelector('.sm-exit-reserve') : null;
         const reserveMessage = reserve ? reserve.firstElementChild : null;
         const reserveSavedStyle = reserve ? reserve.style.cssText : '';
         const reserveMessageSavedStyle = reserveMessage ? reserveMessage.style.cssText : '';
-        // Measure the message at its final styles (not the translated or faded
-        // animation frame). The table is still in its unmodified state here.
         const reserveHeight = reserveMessage ? reserveMessage.getBoundingClientRect().height : 0;
-        const tableRect = table.getBoundingClientRect();
         const tableHead = table.querySelector('.sm-row-head');
         const tableHeadHeight = tableHead ? tableHead.getBoundingClientRect().height : 0;
-        // Total height the body rows occupy before collapsing. While they
-        // shrink, the empty-state message is offset against that travel so it
-        // stays exactly where the final React empty state will put it.
         const tableRowsHeight = Math.max(0, table.clientHeight - tableHeadHeight);
-        const tableBackground = starResolveBackground(table);
-        const palette = starPalette(tableBackground);
-        // Particles drift right and up. The overlay is a viewport-fixed layer
-        // (not inside the table's overflow:hidden) with room for the dust.
-        const padLeft = 28;
-        const padTop = 96;
-        const padRight = 180;
-        const padBottom = 24;
-        const canvasLeft = Math.floor(tableRect.left - padLeft);
-        const canvasTop = Math.floor(tableRect.top - padTop);
-        const width = Math.ceil(tableRect.width + padLeft + padRight);
-        const height = Math.ceil(tableRect.height + padTop + padBottom);
-        // Resolve every row's geometry and colors before painting. Reading a
-        // row after drawing another one's capture canvas would interleave
-        // writes with reads and force repeated style/layout recalculation.
-        const geometry = [];
-        for (const node of rowNodes) {
-          const rect = node.getBoundingClientRect();
-          if (rect.width <= 0 || rect.height <= 0) continue;
-          geometry.push({ node, rect });
-        }
-        const styles = geometry.map((item) => getComputedStyle(item.node));
-        const rows = [];
-        for (let gi = 0; gi < geometry.length; gi++) {
-          const node = geometry[gi].node;
-          const rect = geometry[gi].rect;
-          const style = styles[gi];
-          const rawBackground = starColor(style.backgroundColor);
-          const background = starComposite(rawBackground, tableBackground);
-          const borderRaw = starColor(style.borderTopColor);
-          const border = starComposite(borderRaw, background);
-          const originX = Math.floor(rect.left);
-          const originY = Math.floor(rect.top);
-          const sampleWidth = Math.ceil(rect.right) - originX;
-          const sampleHeight = Math.ceil(rect.bottom) - originY;
-          const sampleData = starCaptureRow(node, originX, originY, sampleWidth, sampleHeight, background);
-          if (!sampleData || sampleData.ink.length === 0) continue;
-          rows.push({
-            node: node,
-            height: rect.height,
-            localX: originX - canvasLeft,
-            localY: originY - canvasTop,
-            background: background,
-            border: border,
-            tableBackground: tableBackground,
-            paddingTop: parseFloat(style.paddingTop) || 0,
-            paddingBottom: parseFloat(style.paddingBottom) || 0,
-            borderWidth: parseFloat(style.borderTopWidth) || 0,
-            savedStyle: node.style.cssText,
-            particles: starBuildParticles(sampleData),
-          });
-        }
-        if (rows.length === 0) {
-          resolve();
-          return;
-        }
-
+        const prep = starTakePreparation(table, ids);
+        if (!prep) return resolve();
+        const { view, tableBackground, palette, canvasLeft, canvasTop, width, height } = prep;
+        const rows = prep.entries.filter((entry) => entry.particles).map((entry) => ({
+          node: entry.node, height: entry.rect.height, localX: entry.originX - canvasLeft, localY: entry.originY - canvasTop,
+          background: entry.background, border: entry.border, tableBackground,
+          paddingTop: entry.paddingTop, paddingBottom: entry.paddingBottom, borderWidth: entry.borderWidth,
+          savedStyle: entry.savedStyle, particles: entry.particles,
+        }));
+        if (rows.length === 0) return resolve();
         const pixels = width * height;
         const scale = Math.min(2, Math.max(1, Math.sqrt(4500000 / Math.max(1, pixels))));
-        let canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(width * scale));
-        canvas.height = Math.max(1, Math.round(height * scale));
-        canvas.setAttribute('aria-hidden', 'true');
-        canvas.style.cssText = 'position:fixed;left:' + canvasLeft + 'px;top:' + canvasTop + 'px;width:' + width + 'px;height:' + height + 'px;pointer-events:none;z-index:2147483000;display:block;opacity:0;';
-        document.body.appendChild(canvas);
-
-        let renderer = null;
+        let canvas = null, renderer = null, engine = null;
+        const overlayCss = 'position:fixed;left:' + canvasLeft + 'px;top:' + canvasTop + 'px;width:' + width + 'px;height:' + height + 'px;pointer-events:none;z-index:2147483000;display:block;opacity:0;';
+        const attach = (node) => {
+          node.width = Math.max(1, Math.round(width * scale));
+          node.height = Math.max(1, Math.round(height * scale));
+          node.setAttribute('aria-hidden', 'true');
+          node.style.cssText = overlayCss;
+          document.body.appendChild(node);
+        };
         try {
-          renderer = starGlRenderer(canvas, rows, width, height, scale, palette);
+          engine = starAcquireGl();
+          if (engine) {
+            canvas = engine.canvas;
+            attach(canvas);
+            renderer = starGlRenderer(engine, rows, width, height, scale, palette);
+          }
         } catch (error) {
           renderer = null;
         }
-        if (!renderer) {
-          // A canvas that ever returned a WebGL context can never return a 2D
-          // context. Replace it before falling back to the 2D renderer, so a
-          // shader/point-size failure does not silently skip the exit.
-          const fallbackCanvas = canvas.cloneNode(false);
-          if (canvas.parentNode) canvas.parentNode.replaceChild(fallbackCanvas, canvas);
-          canvas = fallbackCanvas;
-          try {
-            renderer = star2dRenderer(canvas, rows, width, height, scale, palette);
-          } catch (error) {
-            renderer = null;
-          }
+        if (engine && !renderer) {
+          starDropGl(engine);
+          if (canvas?.parentNode) canvas.remove();
+          canvas = null;
+          engine = null;
         }
         if (!renderer) {
-          canvas.remove();
-          resolve();
-          return;
+          canvas = document.createElement('canvas');
+          attach(canvas);
+          try { renderer = star2dRenderer(canvas, rows, width, height, scale, palette); } catch (error) { renderer = null; }
         }
-        // Prime the renderer while the overlay is invisible: shader compile,
-        // buffer upload and the first draw happen during the hold instead of
-        // landing on the first visible dissolve frame.
+        if (!renderer) {
+          if (canvas) canvas.remove();
+          return resolve();
+        }
         try { renderer.render(0); } catch (error) {}
 
-        let raf = 0;
-        let started = 0;
-        let activated = false;
-        let collapsed = false;
-        let finished = false;
-        let fallback = 0;
-        let elapsed = 0;
-        let lastTimestamp = 0;
-        let safety = 0;
-        let layoutObserver = null;
-        let resizeObserver = null;
+        let raf = 0, started = 0, fallback = 0, elapsed = 0, lastTimestamp = 0, safety = 0, layoutObserver = null, resizeObserver = null;
+        let activated = false, collapsed = false, finished = false;
 
         function restoreRows() {
           for (const row of rows) {
@@ -1350,8 +1482,6 @@ window.__ModuleLoader__.load({
           if (reserveMessage) reserveMessage.style.cssText = reserveMessageSavedStyle;
         }
 
-        // A delete that fails after the exit has already played still gets its
-        // rows back: the caller aborts the signal once the response is known.
         function onLateAbort() {
           if (safety) clearTimeout(safety);
           safety = 0;
@@ -1375,15 +1505,8 @@ window.__ModuleLoader__.load({
           try { renderer.dispose(); } catch (error) {}
           if (restore) restoreRows();
           else signal?.addEventListener('abort', onLateAbort, { once: true });
-          // On success the row is already collapsed to zero height with its
-          // children hidden. The caller removes it from React state right
-          // after this promise settles, so there is no visible flash back.
           resolve();
           if (!restore) {
-            // Safety net if the caller cannot unmount the rows: put them back
-            // rather than leave an invisible zero-height row in the table.
-            // The wait leaves room for a delete request whose response lands
-            // after the exit has already played.
             safety = setTimeout(() => {
               for (const row of rows) {
                 if (row.node.isConnected) { restoreRows(); break; }
@@ -1410,28 +1533,15 @@ window.__ModuleLoader__.load({
         function collapse(progress) {
           if (!collapsed) {
             collapsed = true;
-            // The dissolve canvas holds its last particle frame. Drop it the
-            // moment the row starts collapsing, otherwise late dust stays
-            // frozen over the table while the row shrinks.
             canvas.style.display = 'none';
-            // These three never change during the collapse; set them once.
             for (const row of rows) {
               row.node.style.overflow = 'hidden';
               row.node.style.boxSizing = 'border-box';
             }
           }
           if (reserve && reserveHeight > 0) {
-            // Last batch: the empty state's height grows at the same rate the
-            // last rows give theirs up. The table bottom therefore moves
-            // monotonically to its final position, and the message never
-            // appears only after the boundary has already gone too far.
             reserve.style.height = (reserveHeight * progress).toFixed(3) + 'px';
             if (reserveMessage) {
-              // The reserve grows up from the bottom with the rows shrinking
-              // above it. Offset the message by the remaining row travel so
-              // its viewport position is the final one on every frame: the
-              // boundary closes around it instead of dragging it, and the
-              // handoff to React's real empty state moves nothing.
               reserveMessage.style.top = (-tableRowsHeight * (1 - progress)).toFixed(3) + 'px';
               reserveMessage.style.opacity = String(starSmoothstep(0.16, 0.94, progress));
             }
@@ -1455,9 +1565,6 @@ window.__ModuleLoader__.load({
             started = timestamp;
             lastTimestamp = timestamp;
           }
-          // rAF can resume after a stall with one huge timestamp jump. Advance
-          // the clock by at most 64 ms per frame so a long pause cannot skip
-          // the entire dissolve in one frame.
           elapsed += Math.min(64, Math.max(0, timestamp - lastTimestamp));
           lastTimestamp = timestamp;
           const t = elapsed;
@@ -1496,12 +1603,7 @@ window.__ModuleLoader__.load({
         window.addEventListener('scroll', onScroll, { capture: true, passive: true });
         document.addEventListener('visibilitychange', onVisibility);
         signal?.addEventListener('abort', onAbort, { once: true });
-        // A fixed overlay is pinned to the rows' viewport position. Instead of
-        // reading every row's bounding rect on every animation frame (which
-        // forces a synchronous layout), watch for the changes that can move a
-        // row: a table child-list edit, a table resize, scrolling, a window
-        // resize or the page hiding. Any of those aborts without the effect
-        // rather than draw dust at stale coordinates.
+        // A fixed overlay never reads row rects per frame; layout changes abort instead.
         if (typeof MutationObserver !== 'undefined') {
           layoutObserver = new MutationObserver(() => { if (!collapsed) finish(true); });
           layoutObserver.observe(table, { childList: true });
@@ -1516,13 +1618,10 @@ window.__ModuleLoader__.load({
           });
           resizeObserver.observe(table);
         }
-        // A last-resort guard: never leave the page busy if rAF is throttled.
         fallback = setTimeout(() => finish(true), STARDUST.hold + STARDUST.dissolve + STARDUST.settle + 1200);
         raf = requestAnimationFrame(frame);
       });
     }
-    // Rounded cross-cut exit. This renderer receives only confirmed, visible
-    // removals; it does not know how to delete, refresh, or mutate session data.
     const SHRED = { hold: 360, feed: 1560, settle: 470, moveFrom: 260, move: 430, stride: 2360, linger: 540, close: 370 };
     const rgbMix = (a, b, p) => a.slice(0, 3).map((v, i) => Math.round(v + (b[i] - v) * p));
     const rgbString = (a) => 'rgb(' + a.slice(0, 3).join(',') + ')';
@@ -1538,8 +1637,6 @@ window.__ModuleLoader__.load({
       return (t - ramp / 2) / (1 - ramp);
     }
 
-    // Clip and slit both use this rounded rectangle. s is arc length from
-    // the upper right tangent; the arc and straight rail meet tangentially.
     function shredContour(box, radius, s) {
       const { right, top, bottom } = box;
       const upper = top + radius;
@@ -1584,8 +1681,6 @@ window.__ModuleLoader__.load({
       }
       for (let i = lower.length - 1; i >= 0; i--) g.lineTo(...lower[i]);
       g.closePath();
-      // Feather both tips into the existing stroke. Along a convex corner
-      // the chord projection follows its order, so this also softens the arc.
       const [ax, ay] = shredContour(box, r, begin);
       const [bx, by] = shredContour(box, r, end);
       const tone = g.createLinearGradient(ax, ay, bx, by);
@@ -1608,7 +1703,6 @@ window.__ModuleLoader__.load({
           if ((lane * 3 + n * 2 + row.order) % 7 !== 1 && (lane * 3 + n * 2 + row.order) % 7 !== 4) continue;
           const travelled = Math.max(0, Math.min(row.width, phase + n * advance + seed() * 9));
           const at = Math.min(1, (travelled + 8 + seed() * 7) / row.width);
-          // Invert the same feed curve that drives the actual DOM row.
           let lo = 0;
           let hi = SHRED.feed;
           for (let i = 0; i < 13; i++) {
@@ -1635,6 +1729,90 @@ window.__ModuleLoader__.load({
         }
       }
       return chips;
+    }
+
+    let shredPrepared = null;
+
+    function shredCancelPrepared(owner) {
+      if (owner && shredPrepared !== owner) return;
+      stopPrepared(shredPrepared);
+      shredPrepared = null;
+    }
+
+    function shredCreatePreparation(table, ids) {
+      if (!table || !table.isConnected || ids.length === 0) return null;
+      const bounds = table.getBoundingClientRect();
+      const head = table.querySelector('.sm-row-head');
+      if (bounds.width <= 0 || bounds.height <= 0 || !head) return null;
+      const styleCache = new Map();
+      const theme = getComputedStyle(table);
+      styleCache.set(table, theme);
+      const appBackground = starResolveBackground(table, styleCache);
+      const view = viewClip(table, Math.max(0, bounds.left), Math.max(bounds.top, 0), window.innerWidth, window.innerHeight);
+      if (view.bottom <= view.top || view.right <= Math.max(view.left, bounds.right - 9)) return null;
+      const wanted = new Set(ids);
+      const nodes = Array.from(table.querySelectorAll('.sm-row-body'));
+      const rows = [];
+      nodes.forEach((node, order) => {
+        if (!wanted.has(node.dataset.sessionId)) return;
+        const rect = node.getBoundingClientRect();
+        if (rect.height <= 0 || rect.width <= 0) return;
+        const style = styleFor(styleCache, node);
+        rows.push({ node, order, rect, width: rect.width, height: rect.height, background: starComposite(starColor(style.backgroundColor), appBackground) });
+      });
+      const features = rows
+        .filter((row) => row.rect.bottom > view.top && row.rect.top < view.bottom)
+        .slice(0, 6)
+        .map((row) => ({
+          node: row.node,
+          rect: { left: row.rect.left, top: row.rect.top, right: row.rect.right, bottom: row.rect.bottom, width: row.rect.width, height: row.rect.height },
+          background: row.background,
+          clip: null,
+          done: false,
+        }));
+      if (!features.length) return null;
+      return {
+        table: table,
+        key: ids.join('\u0001'),
+        bounds: { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom },
+        view: { left: view.left, top: view.top, right: view.right, bottom: view.bottom },
+        entries: features,
+        styleCache: styleCache,
+        next: 0,
+        complete: false,
+        cancelled: false,
+        raf: 0,
+        timer: 0,
+      };
+    }
+
+    function shredPrepareEntry(prep, index) {
+      const entry = prep.entries[index];
+      entry.done = true;
+      if (!entry.node.isConnected) return;
+      const { rect, background } = entry;
+      entry.clip = starCaptureRow(entry.node, rect.left, rect.top, Math.ceil(rect.width), Math.ceil(rect.height), background, undefined, prep.styleCache);
+    }
+
+    function shredPrepareShred(table, ids) {
+      beginPrepared(() => shredPrepared, shredCancelPrepared, (prep) => { shredPrepared = prep; }, shredCreatePreparation, shredPrepareEntry, table, ids);
+    }
+
+    function shredTakePreparation(table, ids) {
+      const prep = shredPrepared;
+      if (!prep) return null;
+      let usable = !prep.cancelled && prep.table === table && prep.key === ids.join('\u0001') && table.isConnected;
+      if (usable) {
+        const bounds = table.getBoundingClientRect();
+        const view = viewClip(table, Math.max(0, bounds.left), Math.max(bounds.top, 0), window.innerWidth, window.innerHeight);
+        usable = bounds.left === prep.bounds.left && bounds.top === prep.bounds.top && bounds.right === prep.bounds.right && bounds.bottom === prep.bounds.bottom
+          && view.left === prep.view.left && view.top === prep.view.top && view.right === prep.view.right && view.bottom === prep.view.bottom;
+      }
+      shredCancelPrepared(prep);
+      if (!usable) return null;
+      const map = new Map();
+      for (const entry of prep.entries) if (entry.done && entry.clip && entry.node.isConnected) map.set(entry.node, entry);
+      return map;
     }
 
     function paintShredChips(g, row, time, right, cutRate) {
@@ -1671,59 +1849,52 @@ window.__ModuleLoader__.load({
 
     function runShredExit(table, ids, signal) {
       const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-      if (!table?.isConnected || !ids.length || signal?.aborted || reduced?.matches) return Promise.resolve();
-      if (document.hidden) return Promise.resolve();
+      if (!table?.isConnected || !ids.length || signal?.aborted || reduced?.matches || document.hidden) return Promise.resolve();
       const bounds = table.getBoundingClientRect();
       const head = table.querySelector('.sm-row-head');
       const nodes = Array.from(table.querySelectorAll('.sm-row-body'));
       const wanted = new Set(ids);
       if (bounds.width <= 0 || bounds.height <= 0 || !head) return Promise.resolve();
+      const styleCache = new Map();
       const theme = getComputedStyle(table);
-      const appBackground = starResolveBackground(table);
+      styleCache.set(table, theme);
+      const appBackground = starResolveBackground(table, styleCache);
       const isLight = appBackground[0] * 0.2126 + appBackground[1] * 0.7152 + appBackground[2] * 0.0722 > 145;
       const palette = isLight ? [100, 105, 114] : [148, 152, 163];
       const cssRadius = parseFloat(theme.borderBottomRightRadius) || 0;
       const rows = nodes.flatMap((node, order) => {
         if (!wanted.has(node.dataset.sessionId)) return [];
         const rect = node.getBoundingClientRect();
-        const style = getComputedStyle(node);
+        const style = styleFor(styleCache, node);
         if (rect.height <= 0 || rect.width <= 0) return [];
-        return [{ node, order, rect, startTop: rect.top, width: rect.width, height: rect.height, cutTop: rect.top,
+        return [{
+          node, order, rect, startTop: rect.top, width: rect.width, height: rect.height, cutTop: rect.top,
           progress: 0, inline: node.style.cssText,
           paddingTop: parseFloat(style.paddingTop) || 0, paddingBottom: parseFloat(style.paddingBottom) || 0,
-          borderTop: parseFloat(style.borderTopWidth) || 0, background: starComposite(starColor(style.backgroundColor), appBackground) }];
+          borderTop: parseFloat(style.borderTopWidth) || 0, background: starComposite(starColor(style.backgroundColor), appBackground),
+        }];
       });
       if (!rows.length) return Promise.resolve();
-      let viewTop = Math.max(bounds.top, 0);
-      let viewBottom = window.innerHeight;
-      let viewRight = window.innerWidth;
-      let viewLeft = Math.max(0, bounds.left);
-      for (let node = table.parentElement; node && node !== document.body; node = node.parentElement) {
-        const style = getComputedStyle(node);
-        if (!/^(auto|scroll|hidden|clip)$/.test(style.overflowX) && !/^(auto|scroll|hidden|clip)$/.test(style.overflowY)) continue;
-        const rect = node.getBoundingClientRect();
-        if (/^(auto|scroll|hidden|clip)$/.test(style.overflowY)) {
-          viewTop = Math.max(viewTop, rect.top);
-          viewBottom = Math.min(viewBottom, rect.bottom);
-        }
-        if (/^(auto|scroll|hidden|clip)$/.test(style.overflowX)) {
-          viewRight = Math.min(viewRight, rect.right);
-          viewLeft = Math.max(viewLeft, rect.left);
-        }
-      }
-      if (viewBottom <= viewTop || viewRight <= Math.max(viewLeft, bounds.right - 9)) return Promise.resolve();
-      // Long or scrolled lists must never hold the UI busy for dozens of
-      // seconds. Animate an ordered visible prefix; remaining confirmed rows
-      // collapse with the final beat. Off-screen operations stay off-screen.
-      const features = rows.filter((row) => row.rect.bottom > viewTop && row.rect.top < viewBottom).slice(0, 6);
+      const view = viewClip(table, Math.max(0, bounds.left), Math.max(bounds.top, 0), window.innerWidth, window.innerHeight);
+      if (view.bottom <= view.top || view.right <= Math.max(view.left, bounds.right - 9)) return Promise.resolve();
+      const features = rows.filter((row) => row.rect.bottom > view.top && row.rect.top < view.bottom).slice(0, 6);
       if (!features.length) return Promise.resolve();
+      const preparedClips = shredTakePreparation(table, ids);
       const animatedSet = new Set(features);
       const remainder = rows.filter((row) => !animatedSet.has(row));
       const rate = Math.min(1, 6500 / (SHRED.hold + SHRED.stride * (features.length - 1) + SHRED.feed + SHRED.linger + SHRED.close));
       features.forEach((row, i) => {
         row.at = (SHRED.hold + i * SHRED.stride) * rate;
         row.collapseAt = row.at + (SHRED.feed + 30) * rate;
-        const clip = starCaptureRow(row.node, row.rect.left, row.rect.top, Math.ceil(row.width), Math.ceil(row.height), row.background);
+        const cached = preparedClips?.get(row.node);
+        let clip = null;
+        if (cached && cached.clip) {
+          const sameRect = Math.abs(cached.rect.left - row.rect.left) <= 0.01 && Math.abs(cached.rect.top - row.rect.top) <= 0.01
+            && Math.abs(cached.rect.width - row.width) <= 0.01 && Math.abs(cached.rect.height - row.height) <= 0.01;
+          const sameColor = cached.background.every((value, index) => Math.abs(value - row.background[index]) <= 0.001);
+          if (sameRect && sameColor) clip = cached.clip;
+        }
+        if (!clip) clip = starCaptureRow(row.node, row.rect.left, row.rect.top, Math.ceil(row.width), Math.ceil(row.height), row.background, undefined, styleCache);
         row.chips = shredChips(row, clip, palette);
       });
       const last = features[features.length - 1];
@@ -1735,12 +1906,11 @@ window.__ModuleLoader__.load({
       const messageInline = message?.style.cssText;
       const reserveHeight = message?.getBoundingClientRect().height || 0;
       const bodyHeight = Math.max(1, bounds.bottom - head.getBoundingClientRect().bottom - (parseFloat(theme.borderBottomWidth) || 0));
-
       const overlay = document.createElement('canvas');
-      const left = Math.max(viewLeft, Math.floor(bounds.right - cssRadius - 10));
-      const top = Math.floor(viewTop);
-      const width = Math.ceil(Math.min(bounds.right + 54, viewRight) - left);
-      const height = Math.ceil(Math.min(bounds.bottom + 120, viewBottom) - top);
+      const left = Math.max(view.left, Math.floor(bounds.right - cssRadius - 10));
+      const top = Math.floor(view.top);
+      const width = Math.ceil(Math.min(bounds.right + 54, view.right) - left);
+      const height = Math.ceil(Math.min(bounds.bottom + 120, view.bottom) - top);
       if (width <= 0 || height <= 0) return Promise.resolve();
       const pixelRatio = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
       overlay.setAttribute('aria-hidden', 'true');
@@ -1754,14 +1924,8 @@ window.__ModuleLoader__.load({
       document.body.appendChild(overlay);
 
       return new Promise((resolve) => {
-        let raf;
-        let timer;
-        let previous;
-        let elapsed = 0;
-        let done = false;
-        let safety;
-        let resizeObserver;
-        let contentObserver;
+        let raf, timer, previous, safety, resizeObserver, contentObserver;
+        let elapsed = 0, done = false;
         const reducedChanged = () => { if (reduced?.matches) abort(); };
         const visibility = () => { if (document.hidden) abort(); };
         function abort() { finish(true); }
@@ -1770,8 +1934,6 @@ window.__ModuleLoader__.load({
           if (reserve) reserve.style.cssText = reserveInline;
           if (message) message.style.cssText = messageInline;
         }
-        // A delete that fails after the exit has already played still gets its
-        // rows back: the caller aborts the signal once the response is known.
         function lateAbort() {
           clearTimeout(safety);
           restore();
@@ -1814,8 +1976,6 @@ window.__ModuleLoader__.load({
         }
 
         function draw(time) {
-          // Calculate geometry without reading layout each frame. Only selected
-          // rows translate; normal flow moves other rows vertically on collapse.
           for (const row of features) {
             if (time < row.at) continue;
             const feed = shredFeed(time - row.at, SHRED.feed * rate);
@@ -1911,12 +2071,50 @@ window.__ModuleLoader__.load({
       return typeof value === 'number' && Number.isFinite(value) ? value : 0;
     }
 
-    /**
-     * Last list result and the chosen sort, kept across mounts of the settings
-     * section. Reopening shows cached rows while the toolbar refreshes them.
-     */
-    const listCache = { items: [], at: 0 };
+    const LIST_CACHE_KEY = 'dsh-archive-sessions:list-cache:v1';
+
+    function readStoredListCache() {
+      try {
+        const storage = typeof window !== 'undefined' ? window.localStorage : undefined;
+        const raw = storage?.getItem?.(LIST_CACHE_KEY);
+        if (typeof raw !== 'string' || raw.length === 0) return null;
+        const saved = JSON.parse(raw);
+        if (!saved || saved.v !== 1 || typeof saved.at !== 'number' || !Array.isArray(saved.items)) return null;
+        const items = saved.items.filter((item) => item !== null && typeof item === 'object' && typeof item.id === 'string');
+        return { items, at: saved.at };
+      } catch {
+        return null;
+      }
+    }
+
+    function persistListCache() {
+      try {
+        const storage = typeof window !== 'undefined' ? window.localStorage : undefined;
+        storage?.setItem?.(LIST_CACHE_KEY, JSON.stringify({ v: 1, at: listCache.at, items: listCache.items }));
+      } catch {}
+    }
+
+    const storedList = readStoredListCache();
+    const listCache = storedList ? { items: storedList.items, at: storedList.at } : { items: [], at: 0 };
     const viewState = { sort: { key: 'created', dir: 'desc' } };
+
+    let listRequest = null;
+
+    function fetchList() {
+      if (listRequest === null) {
+        listRequest = getJson('/session-manager/list').finally(() => { listRequest = null; });
+      }
+      return listRequest;
+    }
+
+    function prefetchList() {
+      return fetchList().then((body) => {
+        if (!Array.isArray(body.items)) return;
+        listCache.items = body.items;
+        listCache.at = Date.now();
+        persistListCache();
+      }).catch(() => {});
+    }
 
     function reasonText(t, reason) {
       if (reason === 'session-running') return t('reasonLive');
@@ -1935,7 +2133,6 @@ window.__ModuleLoader__.load({
       return step;
     }
 
-    /** Turn one delete/restore response into the one feedback record both surfaces show. */
     function buildResultNotice(t, body) {
       const results = Array.isArray(body.results) ? body.results : [];
       const failed = results.filter((entry) => entry.ok !== true);
@@ -1960,15 +2157,11 @@ window.__ModuleLoader__.load({
           + (typeof body.freedBytes === 'number' && body.freedBytes > 0
             ? t('freed').replace('{size}', fmtBytes(body.freedBytes))
             : ''),
-        // The summary is the one line. Failures and cleanup warnings add their
-        // details to the same toast; a clean delete has no pending/sidebar footnote.
         detail: clean ? '' : lines.join('\n'),
         removed: new Set(results.filter((entry) => entry.ok === true).map((entry) => entry.id)),
       };
     }
 
-    // DSH's theme defines --ds-transition-duration as .2s; the exit timer matches
-    // the CSS fade so the dialog never unmounts before the fade completes.
     const MODAL_EXIT_MS = 200;
 
     function prefersReducedMotion() {
@@ -1979,10 +2172,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /**
-     * Keeps a dialog in the tree for its fade-out before unmounting it, so the
-     * box leaves the same way it arrived. Reduced motion removes it at once.
-     */
     function useDialogPresence(open) {
       const [mounted, setMounted] = React.useState(open);
       React.useEffect(() => {
@@ -2002,138 +2191,87 @@ window.__ModuleLoader__.load({
       return { mounted: mounted || open, closing: mounted && !open };
     }
 
-    /**
-     * One dialog used by Settings and the Sidebar. It reproduces the shipped
-     * Modal (same 380px box, 22/24px header, 14/22px description, footer with
-     * an outline Cancel and a red-text destructive action), so the delete
-     * confirmation reads exactly like the Workspace delete dialog.
-     * `open` drives both edges: while closing, the last description, busy and
-     * error stay frozen so a cleared selection cannot rewrite the text mid-fade.
-     */
     function DeleteDialog({ open = true, t, description, busy, error, onConfirm, onCancel, cancelRef }) {
       const last = React.useRef(null);
       React.useEffect(() => {
-        // Snapshot the resting dialog (never the busy confirm frame) so the
-        // fade shows the same copy and buttons the user just approved.
         if (open && !busy) last.current = { description, busy, error };
       }, [open, busy, description, error]);
       const presence = useDialogPresence(open);
       if (!presence.mounted) return null;
       const closing = presence.closing;
       const view = closing && last.current ? last.current : { description, busy, error };
-      return h(
-        'div',
-        { className: 'sm-modal-root', role: 'presentation', 'data-state': closing ? 'closing' : 'open' },
+      return h('div', { className: 'sm-modal-root', role: 'presentation', 'data-state': closing ? 'closing' : 'open' },
         h('div', {
-          className: 'sm-modal-mask',
-          'aria-hidden': 'true',
+          className: 'sm-modal-mask', 'aria-hidden': 'true',
           onClick: () => { if (!view.busy && !closing) onCancel(); },
         }),
-        h(
-          'div',
-          {
-            className: 'sm-modal',
-            role: 'dialog',
-            'aria-modal': 'true',
-            'aria-label': t('confirmDeleteTitle'),
-            tabIndex: -1,
-            onKeyDown: (event) => {
-              if (event.key !== 'Escape' || view.busy || closing) return;
-              event.preventDefault();
-              event.stopPropagation();
-              onCancel();
-            },
+        h('div', {
+          className: 'sm-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('confirmDeleteTitle'), tabIndex: -1,
+          onKeyDown: (event) => {
+            if (event.key !== 'Escape' || view.busy || closing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            onCancel();
           },
-          h(
-            'div',
-            { className: 'sm-modal-content' },
-            h(
-              'div',
-              { className: 'sm-modal-header' },
+        },
+          h('div', { className: 'sm-modal-content' },
+            h('div', { className: 'sm-modal-header' },
               h('h2', { className: 'sm-modal-title' }, t('confirmDeleteTitle')),
-              h(
-                'button',
-                { type: 'button', className: 'sm-modal-close', 'aria-label': t('cancel'), onClick: () => { if (!closing) onCancel(); } },
+              h('button', { type: 'button', className: 'sm-modal-close', 'aria-label': t('cancel'), onClick: () => { if (!closing) onCancel(); } },
                 h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', 'aria-hidden': true },
-                  h('path', { d: 'M3.2 3.2l9.6 9.6M12.8 3.2l-9.6 9.6' })),
-              ),
-            ),
+                  h('path', { d: 'M3.2 3.2l9.6 9.6M12.8 3.2l-9.6 9.6' })))),
             h('p', { className: 'sm-modal-description' }, view.description),
-            view.error ? h('div', { className: 'sm-modal-body' }, h('div', { className: 'sm-modal-error', role: 'alert' }, view.error)) : null,
-          ),
-          h(
-            'div',
-            { className: 'sm-modal-footer' },
-            h(
-              'button',
-              { type: 'button', className: 'sm-modal-btn sm-modal-btn-outline', ref: cancelRef, disabled: view.busy, onClick: () => { if (!closing) onCancel(); } },
-              t('cancel'),
-            ),
-            h(
-              'button',
-              { type: 'button', className: 'sm-modal-btn sm-modal-btn-outline sm-modal-btn-danger', disabled: view.busy, onClick: () => { if (!closing) onConfirm(); } },
-              t('confirm'),
-            ),
-          ),
-        ),
-      );
+            view.error ? h('div', { className: 'sm-modal-body' }, h('div', { className: 'sm-modal-error', role: 'alert' }, view.error)) : null),
+          h('div', { className: 'sm-modal-footer' },
+            h('button', { type: 'button', className: 'sm-modal-btn sm-modal-btn-outline', ref: cancelRef, disabled: view.busy, onClick: () => { if (!closing) onCancel(); } }, t('cancel')),
+            h('button', { type: 'button', className: 'sm-modal-btn sm-modal-btn-outline sm-modal-btn-danger', disabled: view.busy, onClick: () => { if (!closing) onConfirm(); } }, t('confirm')))));
     }
 
-    function createDeletePrompt() {
-      let current = null;
+    function createStore(initial) {
+      let current = initial;
       const listeners = new Set();
       const emit = () => { for (const listener of [...listeners]) listener(); };
       return {
         get: () => current,
+        set: (next) => { current = next; emit(); },
         subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
-        open: (request) => { current = request; emit(); },
-        close: () => { if (current === null) return; current = null; emit(); },
       };
     }
 
+    function createDeletePrompt() {
+      const store = createStore(null);
+      return { get: store.get, subscribe: store.subscribe, open: (request) => store.set(request), close: () => { if (store.get() !== null) store.set(null); } };
+    }
+
     function FeedbackIcon({ tone }) {
-      if (tone === 'ok') {
-        return h('svg', { width: 18, height: 18, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-          h('circle', { cx: 8, cy: 8, r: 6.2 }),
-          h('path', { d: 'M5.2 8.2l1.9 1.9 3.7-3.9' }));
-      }
-      return h('svg', { width: 18, height: 18, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-        h('path', { d: 'M8 2.3l6 10.8H2z' }),
-        h('path', { d: 'M8 6.2v3.2M8 11.3v.2' }));
+      const props = { width: 18, height: 18, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
+      return tone === 'ok'
+        ? h('svg', props, h('circle', { cx: 8, cy: 8, r: 6.2 }), h('path', { d: 'M5.2 8.2l1.9 1.9 3.7-3.9' }))
+        : h('svg', props, h('path', { d: 'M8 2.3l6 10.8H2z' }), h('path', { d: 'M8 6.2v3.2M8 11.3v.2' }));
     }
 
     function createFeedback() {
-      let current = null;
+      const store = createStore(null);
       let nextId = 0;
-      const listeners = new Set();
-      const emit = () => { for (const listener of [...listeners]) listener(); };
       return {
-        get: () => current,
-        subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
-        // placement decides which host renders it: the settings page itself
-        // ('page') or the frame overlay for Sidebar actions ('frame').
-        show: (tone, text, detail, placement = 'frame') => { current = { id: ++nextId, tone, text, detail: detail || '', placement }; emit(); },
+        get: store.get,
+        subscribe: store.subscribe,
+        show: (tone, text, detail, placement = 'frame') => store.set({ id: ++nextId, tone, text, detail: detail || '', placement }),
         dismiss: (id) => {
+          const current = store.get();
           if (current === null || (id !== undefined && current.id !== id)) return;
-          current = null;
-          emit();
+          store.set(null);
         },
         dismissPlacement: (placement) => {
+          const current = store.get();
           if (current === null || current.placement !== placement) return;
-          current = null;
-          emit();
+          store.set(null);
         },
       };
     }
 
     const TOAST_EXIT_MS = 160;
 
-    /** A short-lived Toast for delete/restore outcomes. Every tone fades out
-        after about 3.4s; failed rows stay in the table as the durable record.
-        placement 'page' renders in the page's sticky top-right dock, inside the
-        portalled settings panel; 'frame' is the fallback for the Sidebar entry.
-        A Toast replaced or dismissed early keeps its node for one short
-        ease-in fade (data-state 'leaving') instead of vanishing mid-frame. */
     function FeedbackToast({ feedback, placement = 'page' }) {
       const [current, setCurrent] = React.useState(() => feedback.get());
       const [held, setHeld] = React.useState(null);
@@ -2147,7 +2285,6 @@ window.__ModuleLoader__.load({
           return undefined;
         }
         if (!held) return undefined;
-        // The auto-fade already brought the Toast to rest; no second exit.
         if (held.id === fadedRef.current || prefersReducedMotion()) {
           setHeld(null);
           return undefined;
@@ -2157,10 +2294,6 @@ window.__ModuleLoader__.load({
       }, [owned, held]);
       React.useEffect(() => {
         if (!current || current.placement !== placement) return undefined;
-        // Every outcome (success, warning, error) clears itself; failed rows stay
-        // in the table, so the list remains the durable record of what happened.
-        // The CSS fade starts at 2.4s and takes 1s; remove after the hold so
-        // reduced-motion users also see it disappear.
         const id = setTimeout(() => {
           fadedRef.current = current.id;
           feedback.dismiss(current.id);
@@ -2170,38 +2303,25 @@ window.__ModuleLoader__.load({
       const leaving = !owned && held !== null && held.id !== fadedRef.current && !prefersReducedMotion();
       const toast = owned || (leaving ? held : null);
       if (!toast) return null;
-      return h(
-        'div',
-        {
-          key: toast.id,
-          className: 'sm-feedback-toast sm-feedback-toast-' + placement,
-          'data-tone': toast.tone,
-          'data-state': leaving ? 'leaving' : 'shown',
-          role: toast.tone === 'error' ? 'alert' : 'status',
-          'aria-live': toast.tone === 'error' ? 'assertive' : 'polite',
-        },
+      return h('div', {
+        key: toast.id,
+        className: 'sm-feedback-toast sm-feedback-toast-' + placement,
+        'data-tone': toast.tone,
+        'data-state': leaving ? 'leaving' : 'shown',
+        role: toast.tone === 'error' ? 'alert' : 'status',
+        'aria-live': toast.tone === 'error' ? 'assertive' : 'polite',
+      },
         h('span', { className: 'sm-feedback-icon' }, h(FeedbackIcon, { tone: toast.tone })),
-        h('div', {}, h('div', {}, toast.text), toast.detail ? h('div', { className: 'sm-feedback-detail' }, toast.detail) : null),
-      );
+        h('div', {}, h('div', {}, toast.text), toast.detail ? h('div', { className: 'sm-feedback-detail' }, toast.detail) : null));
     }
 
-    /** Sidebar deletion confirmation, rendered in the frame overlay like the Workspace dialogs. */
     function SessionDeleteDialog({ t, prompt, performDelete, notify }) {
       const [request, setRequest] = React.useState(() => prompt.get());
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState('');
       const cancelRef = React.useRef(null);
-
-      React.useEffect(() => prompt.subscribe(() => {
-        setRequest(prompt.get());
-        setBusy(false);
-        setError('');
-      }), [prompt]);
-
-      React.useEffect(() => {
-        if (request) cancelRef.current?.focus?.();
-      }, [request]);
-
+      React.useEffect(() => prompt.subscribe(() => { setRequest(prompt.get()); setBusy(false); setError(''); }), [prompt]);
+      React.useEffect(() => { if (request) cancelRef.current?.focus?.(); }, [request]);
       const cancel = () => { if (!busy) prompt.close(); };
       const confirm = async () => {
         if (busy) return;
@@ -2209,58 +2329,47 @@ window.__ModuleLoader__.load({
         setError('');
         const outcome = await performDelete(request);
         if (!outcome.ok) {
+          const message = outcome.error || t('loadFailed');
           setBusy(false);
-          setError(outcome.error || t('loadFailed'));
-          notify('error', outcome.error || t('loadFailed'), '');
+          setError(message);
+          notify('error', message, '');
           return;
         }
         prompt.close();
         const notice = outcome.notice;
         notify(notice.tone, notice.text, notice.detail);
       };
-
       return h(DeleteDialog, {
         open: request !== null,
         t,
         description: t('confirmSingleTitle').replace('{title}', request?.title || request?.id || ''),
-        busy,
-        error,
-        cancelRef,
-        onConfirm: confirm,
-        onCancel: cancel,
+        busy, error, cancelRef, onConfirm: confirm, onCancel: cancel,
       });
     }
 
-    /**
-     * DSH's own `trash-outline` artwork at the regular weight (1px stroke,
-     * 16px box), so the entry matches every neighbouring menu glyph exactly.
-     * The path data is copied from the installed UI primitives; it is not a
-     * hand-drawn approximation.
-     */
     function TrashIcon({ size = 16 }) {
-      const path = (d) => h('path', {
-        d,
-        stroke: 'currentColor',
-        vectorEffect: 'non-scaling-stroke',
-      });
-      return h(
-        'svg',
-        {
-          width: size,
-          height: size,
-          viewBox: '0 0 16 16',
-          fill: 'none',
-          strokeWidth: 1,
-          strokeLinecap: 'round',
-          strokeLinejoin: 'round',
-          'aria-hidden': true,
-        },
-        path('M1.28149 3.88831H14.7187'),
-        path('M5.41602 3.88833V2.47962C5.41602 2.29282 5.52492 2.11366 5.71876 1.98157C5.9126 1.84948 6.17551 1.77527 6.44964 1.77527H9.55053C9.82466 1.77527 10.0876 1.84948 10.2814 1.98157C10.4753 2.11366 10.5842 2.29282 10.5842 2.47962V3.88833'),
-        path('M2.57349 3.88831L3.19366 13.2943C3.21937 13.5502 3.33952 13.7872 3.53065 13.9593C3.72178 14.1313 3.97016 14.2259 4.22729 14.2246H11.7728C12.0299 14.2259 12.2783 14.1313 12.4694 13.9593C12.6605 13.7872 12.7807 13.5502 12.8064 13.2943L13.4266 3.88831'),
-        path('M6.44946 6.98926V11.1238'),
-        path('M9.55054 6.98926V11.1238'),
-      );
+      return strokeIcon(size, [
+        'M1.28149 3.88831H14.7187',
+        'M5.41602 3.88833V2.47962C5.41602 2.29282 5.52492 2.11366 5.71876 1.98157C5.9126 1.84948 6.17551 1.77527 6.44964 1.77527H9.55053C9.82466 1.77527 10.0876 1.84948 10.2814 1.98157C10.4753 2.11366 10.5842 2.29282 10.5842 2.47962V3.88833',
+        'M2.57349 3.88831L3.19366 13.2943C3.21937 13.5502 3.33952 13.7872 3.53065 13.9593C3.72178 14.1313 3.97016 14.2259 4.22729 14.2246H11.7728C12.0299 14.2259 12.2783 14.1313 12.4694 13.9593C12.6605 13.7872 12.7807 13.5502 12.8064 13.2943L13.4266 3.88831',
+        'M6.44946 6.98926V11.1238',
+        'M9.55054 6.98926V11.1238',
+      ]);
+    }
+
+    function buildSessionRow(item, checked, title, created, size, onToggle) {
+      return h('div', {
+        key: item.id, className: 'sm-row sm-row-body', role: 'row',
+        'data-session-id': item.id, 'data-selected': checked ? '' : undefined,
+      },
+        h('div', { role: 'cell' },
+          h('input', { className: 'sm-checkbox', type: 'checkbox', 'aria-label': title, checked, onChange: () => onToggle(item.id) })),
+        h('div', { role: 'cell', className: 'sm-cell-main' },
+          h('div', { className: 'sm-session-title', title }, title),
+          h('div', { className: 'sm-session-line' }, h('span', { className: 'sm-session-id', title: item.id }, item.id))),
+        h('div', { role: 'cell', className: 'sm-cell-path', title: item.cwd ?? undefined }, item.cwd ?? '—'),
+        h('div', { role: 'cell', className: 'sm-cell-date', title: created }, created),
+        h('div', { role: 'cell', className: 'sm-cell-date sm-cell-num' }, size));
     }
 
     function SessionManagerPage({ t, localeId, refreshSessions, forgetRemovedSession, feedback, deleteMotionPreference }) {
@@ -2282,6 +2391,8 @@ window.__ModuleLoader__.load({
       const refreshSeq = React.useRef(0);
       const refreshButtonRef = React.useRef(null);
       const refreshMotion = React.useRef(null);
+      const rowCacheRef = React.useRef(null);
+      if (!rowCacheRef.current) rowCacheRef.current = new Map();
       const [refreshFeedback, setRefreshFeedback] = React.useState(false);
 
       React.useEffect(() => {
@@ -2305,8 +2416,6 @@ window.__ModuleLoader__.load({
         if (!aliveRef.current || (options.button && refreshMotion.current)) return;
         const request = ++refreshSeq.current;
         const current = () => aliveRef.current && refreshSeq.current === request;
-        // A newer background refresh wins; a superseded request cannot show a
-        // stale result or write to the cache after the settings page unmounts.
         refreshMotion.current?.cancel();
         const motion = options.button ? startRefreshMotion(options.button.querySelector('svg')) : null;
         refreshMotion.current = motion;
@@ -2315,12 +2424,13 @@ window.__ModuleLoader__.load({
         if (!silent) setLoading(true);
         setLoadError(null);
         try {
-          const body = await getJson('/session-manager/list');
+          const body = await fetchList();
           if (!current()) return;
           if (!Array.isArray(body.items)) throw new Error(t('invalidList'));
           const next = body.items;
           listCache.items = next;
           listCache.at = Date.now();
+          persistListCache();
           setItems(next);
           setLoaded(true);
           const alive = new Set(next.map((item) => item.id));
@@ -2334,8 +2444,6 @@ window.__ModuleLoader__.load({
         } finally {
           if (current()) {
             setLoading(false);
-            // Publish the data/error immediately. Only the button's visual
-            // feedback waits for the full turn and the result glyph to finish.
             if (motion) void motion.finish(ok).finally(() => {
               if (!current()) return;
               refreshMotion.current = null;
@@ -2346,48 +2454,46 @@ window.__ModuleLoader__.load({
       }, [t]);
 
       React.useEffect(() => {
-        // The toolbar is already mounted. Reuse its normal feedback even
-        // when cached rows are available for a subsequent entry.
         void refresh({ button: refreshButtonRef.current });
       }, [refresh]);
 
+      const locale = localeId?.();
+      const formatted = React.useMemo(() => items.map((item) => ({
+        item,
+        title: item.title ?? item.id,
+        created: fmtDate(item.createdAt, locale),
+        size: fmtBytes(item.bytes),
+        search: [item.title, item.cwd, item.id]
+          .filter((value) => typeof value === 'string' && value.length > 0)
+          .map((value) => value.toLowerCase()),
+      })), [items, locale]);
+
       const visible = React.useMemo(() => {
         const needle = query.trim().toLowerCase();
-        return items.filter((item) => {
-          // The page manages archived sessions only: unarchived records never
-          // show. A record whose delete is still queued is hidden too — its
-          // archive entry is cleared at the next start, and showing it as a live
-          // row would imply this page could still act on it.
-          if (item.archived !== true) return false;
-          if (item.pendingDelete === true) return false;
+        return formatted.filter((entry) => {
+          if (entry.item.archived !== true) return false;
+          if (entry.item.pendingDelete === true) return false;
           if (needle.length === 0) return true;
-          return [item.title, item.cwd, item.id]
-            .filter((value) => typeof value === 'string' && value.length > 0)
-            .some((value) => value.toLowerCase().includes(needle));
+          return entry.search.some((value) => value.includes(needle));
         });
-      }, [items, query]);
+      }, [formatted, query]);
 
-      /** Rows in the chosen order; the largest or newest is what people come for. */
       const sorted = React.useMemo(() => {
         const rows = [...visible];
         const direction = sort.dir === 'asc' ? 1 : -1;
         rows.sort((left, right) => {
-          const a = sort.key === 'size' ? num(left.bytes) : num(left.createdAt);
-          const b = sort.key === 'size' ? num(right.bytes) : num(right.createdAt);
-          if (a === b) return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+          const a = sort.key === 'size' ? num(left.item.bytes) : num(left.item.createdAt);
+          const b = sort.key === 'size' ? num(right.item.bytes) : num(right.item.createdAt);
+          if (a === b) return left.item.id < right.item.id ? -1 : left.item.id > right.item.id ? 1 : 0;
           return (a - b) * direction;
         });
         return rows;
       }, [visible, sort]);
 
       const selectedCount = selected.size;
-      const allVisibleSelected = sorted.length > 0 && sorted.every((item) => selected.has(item.id));
-      // A selection survives a search change on purpose (pick rows, narrow the
-      // list, pick more), so the count and the listed rows can legitimately
-      // disagree. Saying how many are not on screen is what keeps the confirm
-      // sentence honest about what the button will delete.
+      const allVisibleSelected = sorted.length > 0 && sorted.every((entry) => selected.has(entry.item.id));
       const hiddenSelected = Math.max(0, selectedCount - sorted.reduce(
-        (count, item) => count + (selected.has(item.id) ? 1 : 0),
+        (count, entry) => count + (selected.has(entry.item.id) ? 1 : 0),
         0,
       ));
       const selectedBytes = items.reduce(
@@ -2402,34 +2508,52 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         if (!confirming) return;
-        // Focus the safe answer: a destructive confirm must not be one Enter away
-        // from the click that opened the bar.
         cancelRef.current?.focus?.();
+        if (typeof document === 'undefined' || typeof window === 'undefined') return;
+        const motion = deleteMotionPreference.getSnapshot().value;
+        if (motion !== 'stardust' && motion !== 'shred') return;
+        const table = tableRef.current;
+        if (!table) return;
+        const chosen = new Set(selected);
+        const ids = Array.from(table.querySelectorAll('.sm-row-body'))
+          .map((node) => node.getAttribute('data-session-id'))
+          .filter((id) => id !== null && chosen.has(id));
+        if (ids.length === 0) return;
+        const key = ids.join('\u0001');
+        const timer = setTimeout(() => {
+          try {
+            if (motion === 'stardust') starPrepareStardust(table, ids);
+            else shredPrepareShred(table, ids);
+          } catch (error) {}
+        }, MODAL_EXIT_MS + 20);
+        return () => {
+          clearTimeout(timer);
+          if (starPrepared && starPrepared.table === table && starPrepared.key === key) starCancelPrepared();
+          if (shredPrepared && shredPrepared.table === table && shredPrepared.key === key) shredCancelPrepared();
+        };
       }, [confirming]);
 
-      const toggle = (id) => {
+      const toggle = React.useCallback((id) => {
         setSelected((prev) => {
           const next = new Set(prev);
           if (next.has(id)) next.delete(id);
           else next.add(id);
           return next;
         });
-      };
+      }, []);
 
       const toggleAll = () => {
         setSelected((prev) => {
-          if (sorted.length > 0 && sorted.every((item) => prev.has(item.id))) {
-            const next = new Set(prev);
-            for (const item of sorted) next.delete(item.id);
-            return next;
-          }
           const next = new Set(prev);
-          for (const item of sorted) next.add(item.id);
+          const all = sorted.length > 0 && sorted.every((entry) => prev.has(entry.item.id));
+          for (const entry of sorted) {
+            if (all) next.delete(entry.item.id);
+            else next.add(entry.item.id);
+          }
           return next;
         });
       };
 
-      /** A fresh key starts descending: the largest or newest is what people look for. */
       const toggleSort = (key) => {
         setSort((prev) => prev.key === key
           ? { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' }
@@ -2443,13 +2567,6 @@ window.__ModuleLoader__.load({
           setBusy(true);
           feedback.dismiss();
           setConfirming(false);
-          // Start the delete exit as soon as the user confirms instead of
-          // waiting for the server to answer. The request goes out first, then
-          // the exit prepares and plays while the request is still in flight;
-          // its timing constants and rendering are untouched. Only visible
-          // rows can be animated, and the response decides which of them
-          // really leave: if any animated row did not, aborting restores every
-          // row the exit touched before only the confirmed ids are removed.
           let exitController = null;
           let exitPromise = null;
           let exitIds = [];
@@ -2458,7 +2575,6 @@ window.__ModuleLoader__.load({
             if (route === 'delete' && aliveRef.current) {
               const table = tableRef.current;
               const motion = deleteMotionPreference.getSnapshot().value;
-              // "无" skips the exit altogether: the rows are simply removed below.
               if (table && motion !== 'none') {
                 const chosen = new Set(ids);
                 exitIds = Array.from(table.querySelectorAll('.sm-row-body'))
@@ -2488,11 +2604,6 @@ window.__ModuleLoader__.load({
             }
             const body = await request;
             const resultNotice = buildResultNotice(t, body);
-            // A resident session's delete is confirmed as ok + pending: its log
-            // and membership are gone now, and its archive entry is dropped at
-            // the next start. The page hides the row immediately, so it takes
-            // part in the exit too; otherwise a mixed batch would animate only
-            // the cold rows and silently vanish the resident ones.
             const removed = resultNotice.removed;
             if (route === 'delete' && removed.size > 0) {
               for (const id of removed) forgetRemovedSession(id);
@@ -2503,6 +2614,7 @@ window.__ModuleLoader__.load({
             if (route === 'delete' && removed.size > 0) {
               setItems((prev) => prev.filter((item) => !removed.has(item.id)));
               listCache.items = listCache.items.filter((item) => !removed.has(item.id));
+              persistListCache();
               setSelected((prev) => {
                 const next = new Set([...prev].filter((id) => !removed.has(id)));
                 return next.size === prev.size ? prev : next;
@@ -2514,9 +2626,6 @@ window.__ModuleLoader__.load({
             if (exitPromise) await exitPromise;
             feedback.show('error', `${t('loadFailed')}${String(error?.message ?? error)}`, '', 'page');
           } finally {
-            // The sidebar reads the Client session catalog, not this page's
-            // list response. Refresh that catalog after a delete so its cached
-            // summary disappears too instead of lingering under Ungrouped.
             if (route === 'delete') {
               try {
                 await refreshSessions();
@@ -2524,8 +2633,6 @@ window.__ModuleLoader__.load({
                 console.warn('dsh-archive-sessions: sidebar refresh failed', error);
               }
             }
-            // Repaint from the response that is already on screen: a normal
-            // refresh would swap the list for a loading state and back.
             await refresh({ silent: true });
             actionRef.current = null;
             if (aliveRef.current) setBusy(false);
@@ -2538,269 +2645,112 @@ window.__ModuleLoader__.load({
         ? t('selectedHidden').replace('{n}', String(hiddenSelected))
         : '';
 
-      const toolbar = h(
-        'div',
-        { className: 'sm-toolbar' },
-        h(
-          'div',
-          { className: 'sm-search-field' },
+      const toolbar = h('div', { className: 'sm-toolbar' },
+        h('div', { className: 'sm-search-field' },
           h('span', { className: 'sm-search-icon', 'aria-hidden': 'true' }, h(SearchIcon)),
           h('input', {
-            className: 'sm-search',
-            type: 'search',
-            placeholder: t('searchPlaceholder'),
-            'aria-label': t('searchPlaceholder'),
-            value: query,
-            onChange: (event) => setQuery(event.target.value),
+            className: 'sm-search', type: 'search', placeholder: t('searchPlaceholder'), 'aria-label': t('searchPlaceholder'),
+            value: query, onChange: (event) => setQuery(event.target.value),
           }),
           query !== ''
-            ? h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'sm-btn sm-search-clear',
-                  'aria-label': t('clearSearch'),
-                  onClick: () => setQuery(''),
-                },
-                h(CloseIcon),
-              )
-            : null,
-        ),
-        selectedCount > 0
-          ? h('span', { className: 'sm-status' },
-            t('selected').replace('{n}', String(selectedCount)) + selectionNote)
-          : null,
-        h(
-          'button',
-          {
-            type: 'button',
-            className: 'sm-btn sm-btn-outline',
-            disabled: selectedCount === 0 || busy,
-            onClick: () => runAction('restore', [...selected]),
-          },
-          t('restore'),
-        ),
-        h(
-          'button',
-          {
-            type: 'button',
-            className: 'sm-btn sm-btn-outline sm-btn-danger',
-            disabled: selectedCount === 0 || busy,
-            onClick: () => setConfirming(true),
-          },
-          t('remove'),
-        ),
-        h(
-          'button',
-          {
-            type: 'button',
-            className: 'sm-btn sm-btn-outline',
-            'data-sm-refresh': true,
-            ref: refreshButtonRef,
-            'aria-busy': loading,
-            disabled: loading || busy || refreshFeedback,
-            onClick: (event) => refresh({ button: event.currentTarget }),
-          },
+            ? h('button', { type: 'button', className: 'sm-btn sm-search-clear', 'aria-label': t('clearSearch'), onClick: () => setQuery('') }, h(CloseIcon))
+            : null),
+        selectedCount > 0 ? h('span', { className: 'sm-status' }, t('selected').replace('{n}', String(selectedCount)) + selectionNote) : null,
+        h('button', { type: 'button', className: 'sm-btn sm-btn-outline', disabled: selectedCount === 0 || busy, onClick: () => runAction('restore', [...selected]) }, t('restore')),
+        h('button', { type: 'button', className: 'sm-btn sm-btn-outline sm-btn-danger', disabled: selectedCount === 0 || busy, onClick: () => setConfirming(true) }, t('remove')),
+        h('button', {
+          type: 'button', className: 'sm-btn sm-btn-outline', 'data-sm-refresh': true, ref: refreshButtonRef,
+          'aria-busy': loading, disabled: loading || busy || refreshFeedback,
+          onClick: (event) => refresh({ button: event.currentTarget }),
+        },
           h('span', { className: 'sm-btn-icon', 'aria-hidden': 'true' }, h(RefreshIcon)),
-          t('refresh'),
-        ),
+          t('refresh')),
       );
 
-      // Always rendered: `open` lets the dialog stay for its fade-out before it
-      // unmounts, and it keeps the last copy frozen while closing.
       const confirmBar = h(DeleteDialog, {
         open: confirming,
         t,
         description: t('confirmTitle')
           .replace('{n}', String(selectedCount))
           .replace('{size}', fmtBytes(selectedBytes)) + selectionNote,
-        busy,
-        cancelRef,
+        busy, cancelRef,
         onConfirm: () => runAction('delete', [...selected]),
         onCancel: () => setConfirming(false),
       });
 
-      const sortCell = (key, label, alignRight = false) => h(
-        'div',
-        {
-          role: 'columnheader',
-          className: alignRight ? 'sm-cell-num' : undefined,
-          'aria-sort': sort.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none',
+      const sortCell = (key, label) => h('div', {
+        role: 'columnheader',
+        'aria-sort': sort.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none',
+      },
+        h('button', {
+          type: 'button', className: 'sm-sort', title: t('sortHint'),
+          'data-active': sort.key === key ? 'true' : 'false', 'data-dir': sort.key === key ? sort.dir : undefined,
+          onClick: () => toggleSort(key),
         },
-        h(
-          'button',
-          {
-            type: 'button',
-            className: alignRight ? 'sm-sort sm-sort-end' : 'sm-sort',
-            title: t('sortHint'),
-            'data-active': sort.key === key ? 'true' : 'false',
-            'data-dir': sort.key === key ? sort.dir : undefined,
-            onClick: () => toggleSort(key),
-          },
           label,
           h('svg', {
-            className: 'sm-sort-icon',
-            width: 12,
-            height: 12,
-            viewBox: '1 1 14 14',
-            fill: 'none',
-            stroke: 'currentColor',
-            strokeWidth: 1,
-            strokeLinecap: 'round',
-            strokeLinejoin: 'round',
-            'aria-hidden': true,
-          }, h('path', { d: 'M4 6L7.29289 9.29289C7.68342 9.68342 8.31658 9.68342 8.70711 9.29289L12 6', vectorEffect: 'non-scaling-stroke' })),
-        ),
-      );
+            className: 'sm-sort-icon', width: 12, height: 12, viewBox: '1 1 14 14', fill: 'none', stroke: 'currentColor',
+            strokeWidth: 1, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+          }, h('path', { d: 'M4 6L7.29289 9.29289C7.68342 9.68342 8.31658 9.68342 8.70711 9.29289L12 6', vectorEffect: 'non-scaling-stroke' }))));
 
-      const headerRow = h(
-        'div',
-        { className: 'sm-row sm-row-head', role: 'row' },
-        h(
-          'div',
-          { role: 'columnheader' },
+      const headerRow = h('div', { className: 'sm-row sm-row-head', role: 'row' },
+        h('div', { role: 'columnheader' },
           h('input', {
-            className: 'sm-checkbox',
-            type: 'checkbox',
-            ref: selectAllRef,
-            'aria-label': t('selectAll'),
-            checked: allVisibleSelected,
-            disabled: sorted.length === 0,
-            onChange: toggleAll,
-          }),
-        ),
+            className: 'sm-checkbox', type: 'checkbox', ref: selectAllRef, 'aria-label': t('selectAll'),
+            checked: allVisibleSelected, disabled: sorted.length === 0, onChange: toggleAll,
+          })),
         h('div', { role: 'columnheader' }, t('colSession')),
         h('div', { role: 'columnheader' }, t('colWorkspace')),
         sortCell('created', t('colCreated')),
-        sortCell('size', t('colSize'), true),
-      );
+        sortCell('size', t('colSize')));
 
-      // Format the workspace language once for this render and each row's date
-      // once; the same string fills both the title hint and the cell text.
-      const locale = localeId?.();
-      const rows = sorted.map((item) => {
-        const created = fmtDate(item.createdAt, locale);
-        const title = item.title ?? item.id;
-        return h(
-          'div',
-          {
-            key: item.id,
-            className: 'sm-row sm-row-body',
-            role: 'row',
-            'data-session-id': item.id,
-            'data-selected': selected.has(item.id) ? '' : undefined,
-          },
-          h(
-            'div',
-            { role: 'cell' },
-            h('input', {
-              className: 'sm-checkbox',
-              type: 'checkbox',
-              'aria-label': title,
-              checked: selected.has(item.id),
-              onChange: () => toggle(item.id),
-            }),
-          ),
-          h(
-            'div',
-            { role: 'cell', className: 'sm-cell-main' },
-            h('div', { className: 'sm-session-title', title }, title),
-            h(
-              'div',
-              { className: 'sm-session-line' },
-              h('span', { className: 'sm-session-id', title: item.id }, item.id),
-            ),
-          ),
-          h('div', { role: 'cell', className: 'sm-cell-path', title: item.cwd ?? undefined }, item.cwd ?? '—'),
-          h('div', { role: 'cell', className: 'sm-cell-date', title: created }, created),
-          h('div', { role: 'cell', className: 'sm-cell-date sm-cell-num' }, fmtBytes(item.bytes)),
-        );
+      const rowCache = rowCacheRef.current;
+      const liveRows = new Set();
+      const rows = sorted.map((entry) => {
+        const item = entry.item;
+        const checked = selected.has(item.id);
+        liveRows.add(item.id);
+        let cached = rowCache.get(item.id);
+        if (!cached || cached.item !== item || cached.checked !== checked ||
+            cached.created !== entry.created || cached.title !== entry.title || cached.size !== entry.size) {
+          cached = { item, checked, title: entry.title, created: entry.created, size: entry.size,
+            node: buildSessionRow(item, checked, entry.title, entry.created, entry.size, toggle) };
+          rowCache.set(item.id, cached);
+        }
+        return cached.node;
       });
+      for (const id of rowCache.keys()) if (!liveRows.has(id)) rowCache.delete(id);
 
-      // Inline geometry is the safety net: it survives any global CSS that
-      // flattens class-based radii, so the container always reads rounded at
-      // the native settings-card radius (radius-xl, 20px).
       const tableStyle = { borderRadius: 'var(--dsw-radius-xl, 20px)' };
-      // Nothing is painted before the first response (or the cached paint):
-      // rendering the empty state here is exactly what flashed on entry.
       const ready = loaded || items.length > 0;
-      // One box, no scroll container: the columns shrink and truncate instead, so
-      // the panel never shows a horizontal scrollbar and never hides a column.
-      const table = (content) => h(
-        'div',
-        {
-          className: 'sm-table',
-          style: tableStyle,
-          ref: tableRef,
-          role: 'table',
-          'aria-label': t('nav'),
-          'aria-rowcount': String(sorted.length),
-          'aria-busy': busy || loading,
-        },
-        headerRow,
-        ...content,
-      );
+      const table = (content) => h('div', {
+        className: 'sm-table', style: tableStyle, ref: tableRef, role: 'table',
+        'aria-label': t('nav'), 'aria-rowcount': String(sorted.length), 'aria-busy': busy || loading,
+      }, headerRow, ...content);
       const emptyText = query.trim().length > 0 ? t('noMatch') : t('empty');
-      // Kept in the non-empty table at zero height so the exit can measure the
-      // real empty state and reveal that same message while the last rows
-      // collapse. aria-hidden: assistive tech sees only the final empty state.
-      const emptyReserve = h(
-        'div',
-        { className: 'sm-exit-reserve', 'aria-hidden': 'true' },
-        h('div', { className: 'sm-empty' }, emptyText),
-      );
+      const emptyReserve = h('div', { className: 'sm-exit-reserve', 'aria-hidden': 'true' }, h('div', { className: 'sm-empty' }, emptyText));
       const body = !ready
         ? null
         : sorted.length === 0
           ? table([h('div', { className: 'sm-empty' }, emptyText)])
           : table([...rows, emptyReserve]);
 
-      return h(
-        'div',
-        { className: 'sm-page' },
+      return h('div', { className: 'sm-page' },
         h('div', { className: 'sm-feedback-dock' }, h(FeedbackToast, { feedback, placement: 'page' })),
-        h(
-          'div',
-          { className: 'sm-head' },
-          h(
-            'div',
-            {},
-            h('div', { className: 'sm-title' }, t('nav')),
-            h('div', { className: 'sm-desc' }, t('desc')),
-          ),
-        ),
+        h('div', { className: 'sm-head' },
+          h('div', {}, h('div', { className: 'sm-title' }, t('nav')), h('div', { className: 'sm-desc' }, t('desc')))),
         h('span', { className: 'sm-refresh-announcement', role: 'status' }, loading ? t('loading') : ''),
         loadError ? h('div', { className: 'sm-status sm-status-error', role: 'status' }, `${t('loadFailed')}${loadError}`) : null,
-        toolbar,
-        confirmBar,
-        body,
-      );
+        toolbar, confirmBar, body);
     }
 
-    /**
-     * The settings nav glyph for this section.
-     *
-     * `settings.section.icon` is the registrant's own seat: the shell matches it
-     * by section id, paints the row, and passes `{ size, active }`. Inheriting
-     * `currentColor` keeps the mark on the shell's own text color in both themes.
-     */
     function NavIcon({ size = 16, active = false }) {
-      return h(
-        'svg',
-        {
-          width: size,
-          height: size,
-          viewBox: '0 0 16 16',
-          fill: 'none',
-          stroke: 'currentColor',
-          strokeWidth: active ? 1.5 : 1.25,
-          strokeLinecap: 'round',
-          strokeLinejoin: 'round',
-          'aria-hidden': true,
-        },
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
+        strokeWidth: active ? 1.5 : 1.25, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+      },
         h('path', { d: 'M2.8 2h10.4a1.4 1.4 0 0 1 1.4 1.4v6.2a1.4 1.4 0 0 1-1.4 1.4H7.7L4.5 13.8V11H2.8a1.4 1.4 0 0 1-1.4-1.4V3.4A1.4 1.4 0 0 1 2.8 2z' }),
-        h('path', { d: 'M4.5 5.6h7M4.5 8h4.2' }),
-      );
+        h('path', { d: 'M4.5 5.6h7M4.5 8h4.2' }));
     }
 
     return {
@@ -2817,9 +2767,6 @@ window.__ModuleLoader__.load({
         }, 'dsh-archive-sessions: styles');
         const t = ctx.locale.bind(NS);
         const refreshSessions = () => ctx.sessions.refresh();
-        // Remove one deleted id from the official client-side list cache right
-        // away. The Host also broadcasts api-session/removed and filters the
-        // corpus, so this is the immediate local update, not the only guard.
         const forgetRemovedSession = (id) => {
           try { ctx.sessions.handleSessionRemoved?.(id); } catch {}
         };
@@ -2834,17 +2781,14 @@ window.__ModuleLoader__.load({
             const body = await postJson('/session-manager/delete', { ids: [id] });
             const notice = buildResultNotice(t, body);
             if (!notice.removed.has(id)) return { ok: false, error: notice.detail || notice.text };
-            // The Host hides tombstoned ids from the native corpus, and its
-            // client-side list refresh follows that filtered baseline. Remove
-            // the row from this client's cached list immediately too, so even
-            // a failed/slow refresh cannot leave the deleted row on screen.
+            if (listCache.items.some((item) => item.id === id)) {
+              listCache.items = listCache.items.filter((item) => item.id !== id);
+              persistListCache();
+            }
             forgetRemovedSession(id);
             try { await refreshSessions(); } catch (error) {
               console.warn('dsh-archive-sessions: session refresh failed', error);
             }
-            // DSH clears an archived current view by itself. A cold unarchived
-            // row disappears from the list without changing the main reference,
-            // so explicitly open a fresh blank in the same workspace after it.
             if (wasMain) {
               try { ctx.uiWorkspace.startSession(); } catch (error) {
                 console.warn('dsh-archive-sessions: new session after delete failed', error);
@@ -2883,8 +2827,6 @@ window.__ModuleLoader__.load({
           name: 'contextMenu.icon',
           key: 'dsh-archive-sessions.delete',
         }, TrashIcon)), 'dsh-archive-sessions: session menu icon');
-        // Read at render time: the settings shell re-renders outlets on a locale
-        // revision bump, so a thunk follows a language switch without re-registering.
         const localeId = () => {
           try {
             return ctx.locale.getLocale().active;
@@ -2897,9 +2839,6 @@ window.__ModuleLoader__.load({
           id: 'dsh-archive-sessions.feedback-toast',
           order: 90,
         }, () => h(FeedbackToast, { feedback, placement: 'frame' }))), 'dsh-archive-sessions: feedback toast');
-        // A package-level config suppresses the host's bundle projection of
-        // settings.section. Its row has a separate policy: give that host
-        // component detail a non-navigation note, not a copied archive list.
         const deleteMotionPreference = createDeleteMotionPreference();
         ctx.effect(() => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
           name: 'plugins.bundle.config',
@@ -2911,6 +2850,20 @@ window.__ModuleLoader__.load({
         }, ({ view } = {}) => view === 'page'
           ? h('div', { className: 'sm-motion-caption' }, t('archiveListLocation'))
           : null)), 'dsh-archive-sessions: component detail');
+        ctx.effect(() => {
+          const run = () => {
+            void prefetchList();
+            if (typeof document === 'undefined') return;
+            setTimeout(() => { try { starWarmColor(); starPrepareGl(); } catch (error) {} }, 50);
+          };
+          if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+            const id = window.requestIdleCallback(run, { timeout: 2000 });
+            return () => { try { window.cancelIdleCallback?.(id); } catch {} };
+          }
+          if (typeof setTimeout !== 'function') return undefined;
+          const id = setTimeout(run, 150);
+          return () => clearTimeout(id);
+        }, 'dsh-archive-sessions: list prefetch');
         ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
           id: SECTION_ID,
@@ -2919,9 +2872,6 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: () => ({ t, localeId, refreshSessions, forgetRemovedSession, feedback, deleteMotionPreference }),
         }, () => h(SessionManagerPage, { t, localeId, refreshSessions, forgetRemovedSession, feedback, deleteMotionPreference }))), 'dsh-archive-sessions: settings section');
-        // Registered beside the page and disposed with it: a nav row without its
-        // own glyph is exactly the state this exists to avoid. The shell matches
-        // by section id and renders this instead of its default glyph.
         ctx.effect(() => ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
           name: 'settings.section.icon',
           id: SECTION_ID,

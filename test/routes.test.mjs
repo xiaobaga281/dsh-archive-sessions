@@ -84,7 +84,7 @@ async function fixture() {
     },
   };
   const routes = new Map();
-  const calls = { archive: [], unarchive: [], unpin: [], detach: [], emitted: [] };
+  const calls = { archive: [], unarchive: [], unpin: [], detach: [], emitted: [], listSessions: 0, titleReads: 0, titleArgs: [] };
   const listeners = new Map();
   const cleanups = [];
   // The activation sweep starts asynchronously. Wait until its first state
@@ -131,10 +131,15 @@ async function fixture() {
     },
     sessionQuery: {
       listSessions: async () => {
+        calls.listSessions += 1;
         if (control.listError !== undefined) throw control.listError;
         return control.records;
       },
-      readTitleSnapshots: async () => control.titles,
+      readTitleSnapshots: async (ids) => {
+        calls.titleReads += 1;
+        calls.titleArgs.push(ids);
+        return control.titles;
+      },
     },
     workspaceRegistry: registry,
     on(event, listener) {
@@ -245,6 +250,50 @@ test('the list route serves an owner Peer under the current WebServer contract',
     pendingDelete: false,
     bytes: 7,
   }]);
+});
+
+test('archived titles are cached by session file revision until the log changes', async () => {
+  const fx = await fixture();
+  const directory = await seedLog(fx);
+  fx.control.records = [archivedRecord()];
+  fx.state.archivedSessionIds = ['session-a'];
+  fx.control.titles = [{ sessionId: 'session-a', status: 'fulfilled', value: { title: { title: 'First title' } } }];
+
+  const first = await invoke(fx.routes.get('/session-manager/list'), owner);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.items[0].title, 'First title');
+  assert.equal(fx.calls.titleReads, 1);
+  assert.deepEqual(fx.calls.titleArgs[0], ['session-a']);
+  const cacheFile = path.join(fx.storageRoot, 'session-manager', 'title-cache.json');
+  assert.equal(JSON.parse(await fs.readFile(cacheFile, 'utf8')).entries['session-a'].title, 'First title');
+
+  // Same files, different service answer: the cached title is reused without a
+  // whole-log title fold on every open.
+  fx.control.titles = [{ sessionId: 'session-a', status: 'fulfilled', value: { title: { title: 'Second title' } } }];
+  const second = await invoke(fx.routes.get('/session-manager/list'), owner);
+  assert.equal(second.body.items[0].title, 'First title');
+  assert.equal(fx.calls.titleReads, 1, 'a cached title must not trigger another log body read');
+
+  // Touching the log changes the directory revision signature and folds again.
+  const later = new Date(Date.now() + 5000);
+  await fs.utimes(path.join(directory, 'session.log'), later, later);
+  const third = await invoke(fx.routes.get('/session-manager/list'), owner);
+  assert.equal(third.body.items[0].title, 'Second title');
+  assert.equal(fx.calls.titleReads, 2);
+  assert.deepEqual(fx.calls.titleArgs[1], ['session-a']);
+  assert.equal(JSON.parse(await fs.readFile(cacheFile, 'utf8')).entries['session-a'].title, 'Second title');
+});
+
+test('one list request lists the corpus once and reuses that snapshot for the sweep and the payload', async () => {
+  const fx = await fixture();
+  await seedLog(fx);
+  fx.control.records = [archivedRecord()];
+  fx.state.archivedSessionIds = ['session-a'];
+  const before = fx.calls.listSessions;
+  const response = await invoke(fx.routes.get('/session-manager/list'), owner);
+  assert.equal(response.status, 200);
+  assert.equal(response.body.items.length, 1);
+  assert.equal(fx.calls.listSessions - before, 1, 'reconcile and the page payload share one corpus listing');
 });
 
 test('list, restore and delete refuse a missing or non-owner Peer', async () => {
