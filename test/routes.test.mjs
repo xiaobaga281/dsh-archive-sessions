@@ -838,3 +838,39 @@ test('the animation preference is owner-only, validated, and persisted independe
   assert.deepEqual(fx.calls.detach, []);
   assert.deepEqual(fx.calls.unarchive, []);
 });
+
+test('deleting a session skips detachSession writes on workspaces that do not contain it', async () => {
+  const fx = await fixture();
+  await seedLog(fx);
+  fx.state.archivedSessionIds = ['session-a'];
+  for (let i = 0; i < 12; i += 1) {
+    fx.control.workspaces.set(`workspace-${i}`, { sessionIds: [`other-${i}`] });
+  }
+  fx.control.workspaces.set('workspace-owner', { sessionIds: ['session-a', 'session-b'] });
+  const deleted = await invoke(fx.routes.get('/session-manager/delete'), owner, 'POST', { ids: ['session-a'] });
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(deleted.body.results, [{ id: 'session-a', ok: true }]);
+  assert.deepEqual(fx.calls.detach, [['workspace-owner', 'session-a']], 'only the owning workspace runs a detach write');
+  assert.deepEqual(fx.control.workspaces.get('workspace-owner').sessionIds, ['session-b']);
+});
+
+test('a session log inside the last of many workspace folders is found and removed', async () => {
+  const fx = await fixture();
+  const wanted = 'session-deep';
+  const target = path.join(fx.sessionsRoot, '--proj-39--', wanted);
+  for (let i = 0; i < 40; i += 1) {
+    const dir = path.join(fx.sessionsRoot, `--proj-${i}--`);
+    await fs.mkdir(dir, { recursive: true });
+    if (i !== 39) await fs.mkdir(path.join(dir, `other-${i}`));
+  }
+  await fs.mkdir(target, { recursive: true });
+  await fs.writeFile(path.join(target, 'session.log'), Buffer.alloc(11, 0x62));
+  fx.control.records = [{ header: { id: wanted, cwd: 'D:\\work', createdAt: 1730000000000 }, persisted: true, live: false }];
+  fx.state.archivedSessionIds = [wanted];
+  const deleted = await invoke(fx.routes.get('/session-manager/delete'), owner, 'POST', { ids: [wanted] });
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(deleted.body.results, [{ id: wanted, ok: true }]);
+  assert.equal(deleted.body.freedBytes, 11);
+  await assert.rejects(fs.stat(target), { code: 'ENOENT' });
+});
+

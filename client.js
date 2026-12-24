@@ -134,6 +134,8 @@ window.__ModuleLoader__.load({
         reasonDeleted: '该会话已删除，不能恢复',
         reasonNotArchived: '该会话未归档，本页不处理',
         reasonInvalid: '无效的会话 ID',
+        reasonDeleteFailed: '删除未完成，文件可能被占用，请稍后重试',
+        reasonStateFailed: '删除记录读写失败，请检查磁盘权限后重试',
       },
       en: {
         deleteMotionTitle: 'Delete animation',
@@ -183,6 +185,8 @@ window.__ModuleLoader__.load({
         reasonDeleted: 'this session was deleted and cannot be restored',
         reasonNotArchived: 'session is not archived — this page does not manage it',
         reasonInvalid: 'invalid session id',
+        reasonDeleteFailed: 'delete did not finish; files may be in use — retry shortly',
+        reasonStateFailed: 'could not write deletion state — check disk permissions and retry',
       },
     };
 
@@ -2097,6 +2101,8 @@ window.__ModuleLoader__.load({
     const storedList = readStoredListCache();
     const listCache = storedList ? { items: storedList.items, at: storedList.at } : { items: [], at: 0 };
     const viewState = { sort: { key: 'created', dir: 'desc' } };
+    const externalRemovals = new Set();
+    const emitExternalRemoval = (id) => { for (const listener of [...externalRemovals]) listener(id); };
 
     let listRequest = null;
 
@@ -2121,7 +2127,8 @@ window.__ModuleLoader__.load({
       if (reason === 'session-deleted') return t('reasonDeleted');
       if (reason === 'not-archived') return t('reasonNotArchived');
       if (reason === 'invalid-session-id') return t('reasonInvalid');
-      return reason;
+      if (reason === 'delete-state-unreadable' || reason === 'delete-state-write-failed') return t('reasonStateFailed');
+      return t('reasonDeleteFailed');
     }
 
     function stepText(t, step) {
@@ -2317,33 +2324,22 @@ window.__ModuleLoader__.load({
 
     function SessionDeleteDialog({ t, prompt, performDelete, notify }) {
       const [request, setRequest] = React.useState(() => prompt.get());
-      const [busy, setBusy] = React.useState(false);
-      const [error, setError] = React.useState('');
       const cancelRef = React.useRef(null);
-      React.useEffect(() => prompt.subscribe(() => { setRequest(prompt.get()); setBusy(false); setError(''); }), [prompt]);
+      React.useEffect(() => prompt.subscribe(() => setRequest(prompt.get())), [prompt]);
       React.useEffect(() => { if (request) cancelRef.current?.focus?.(); }, [request]);
-      const cancel = () => { if (!busy) prompt.close(); };
-      const confirm = async () => {
-        if (busy) return;
-        setBusy(true);
-        setError('');
-        const outcome = await performDelete(request);
-        if (!outcome.ok) {
-          const message = outcome.error || t('loadFailed');
-          setBusy(false);
-          setError(message);
-          notify('error', message, '');
-          return;
-        }
+      const confirm = () => {
+        const current = prompt.get();
+        if (!current) return;
         prompt.close();
-        const notice = outcome.notice;
-        notify(notice.tone, notice.text, notice.detail);
+        void performDelete(current, notify).catch((error) => {
+          notify('error', `${t('loadFailed')}${String(error?.message ?? error)}`, '');
+        });
       };
       return h(DeleteDialog, {
         open: request !== null,
         t,
         description: t('confirmSingleTitle').replace('{title}', request?.title || request?.id || ''),
-        busy, error, cancelRef, onConfirm: confirm, onCancel: cancel,
+        cancelRef, onConfirm: confirm, onCancel: () => prompt.close(),
       });
     }
 
@@ -2398,6 +2394,20 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         viewState.sort = sort;
       }, [sort]);
+
+      React.useEffect(() => {
+        const onRemoved = (id) => {
+          setItems((prev) => prev.some((item) => item.id === id) ? prev.filter((item) => item.id !== id) : prev);
+          setSelected((prev) => {
+            if (!prev.has(id)) return prev;
+            const next = new Set(prev);
+            next.delete(id);
+            return next;
+          });
+        };
+        externalRemovals.add(onRemoved);
+        return () => { externalRemovals.delete(onRemoved); };
+      }, []);
 
       React.useEffect(() => {
         aliveRef.current = true;
@@ -2773,31 +2783,44 @@ window.__ModuleLoader__.load({
         const deletePrompt = createDeletePrompt();
         const feedback = createFeedback();
         const toast = (tone, text, detail) => feedback.show(tone, text, detail, 'frame');
-        const deleteFromSidebar = async (request) => {
+        const sidebarDeleting = new Set();
+        const deleteFromSidebar = (request, notify) => {
           const id = request.sessionId;
+          if (!id || sidebarDeleting.has(id)) return Promise.resolve();
+          sidebarDeleting.add(id);
           const before = ctx.sessions.list.getSnapshot().byId[id];
           const wasMain = (before?.retainedBy?.mainView ?? 0) > 0;
-          try {
-            const body = await postJson('/session-manager/delete', { ids: [id] });
-            const notice = buildResultNotice(t, body);
-            if (!notice.removed.has(id)) return { ok: false, error: notice.detail || notice.text };
-            if (listCache.items.some((item) => item.id === id)) {
-              listCache.items = listCache.items.filter((item) => item.id !== id);
-              persistListCache();
+          if (wasMain) {
+            try { ctx.uiWorkspace.startSession(); } catch (error) {
+              console.warn('dsh-archive-sessions: new session after delete failed', error);
             }
-            forgetRemovedSession(id);
-            try { await refreshSessions(); } catch (error) {
-              console.warn('dsh-archive-sessions: session refresh failed', error);
-            }
-            if (wasMain) {
-              try { ctx.uiWorkspace.startSession(); } catch (error) {
-                console.warn('dsh-archive-sessions: new session after delete failed', error);
-              }
-            }
-            return { ok: true, notice };
-          } catch (error) {
-            return { ok: false, error: `${t('loadFailed')}${String(error?.message ?? error)}` };
           }
+          forgetRemovedSession(id);
+          emitExternalRemoval(id);
+          if (listCache.items.some((item) => item.id === id)) {
+            listCache.items = listCache.items.filter((item) => item.id !== id);
+            persistListCache();
+          }
+          return (async () => {
+            try {
+              const body = await postJson('/session-manager/delete', { ids: [id] });
+              const notice = buildResultNotice(t, body);
+              if (!notice.removed.has(id)) {
+                try { await refreshSessions(); } catch {}
+                notify(notice.tone, notice.text, notice.detail);
+                return;
+              }
+              notify(notice.tone, notice.text, notice.detail);
+              try { await refreshSessions(); } catch (error) {
+                console.warn('dsh-archive-sessions: session refresh failed', error);
+              }
+            } catch (error) {
+              try { await refreshSessions(); } catch {}
+              notify('error', `${t('loadFailed')}${String(error?.message ?? error)}`, '');
+            } finally {
+              sidebarDeleting.delete(id);
+            }
+          })();
         };
         ctx.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',

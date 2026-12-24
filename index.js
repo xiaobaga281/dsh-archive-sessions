@@ -69,7 +69,18 @@ export function apply(ctx, config) {
         filteredListSessions.unfiltered = originalListSessions;
         try { query.listSessions = filteredListSessions; } catch {}
       }
-      const disposeRoutes = mountRoutes(hctx, settings);
+      const retryTimers = new Set();
+      const scheduleDrainRetry = () => {
+        for (const delay of [1200, 4000]) {
+          const timer = setTimeout(() => {
+            retryTimers.delete(timer);
+            drainTombstones(hctx, settings).catch(() => {});
+          }, delay);
+          retryTimers.add(timer);
+          timer.unref?.();
+        }
+      };
+      const disposeRoutes = mountRoutes(hctx, settings, { onPendingDeletes: scheduleDrainRetry });
       drainTombstones(hctx, settings)
         .then(() => reconcileArchived(hctx, settings, true))
         .then((snapshot) => (snapshot ? warmArchiveTitles(hctx, settings, snapshot) : undefined))
@@ -78,6 +89,7 @@ export function apply(ctx, config) {
         hctx.effect(() => hctx.on('workspace/session-unarchiving', async ({ sessionId }) => {
           if (internalUnarchives.has(sessionId)) return;
           const file = tombstonePath(hctx, settings);
+          if (knownDeletedFor(file).has(sessionId)) throw fail('session-deleted');
           let pending;
           try {
             pending = await readTombstonesStrict(file);
@@ -88,8 +100,13 @@ export function apply(ctx, config) {
           }
           if (pending.includes(sessionId)) throw fail('session-deleted');
         }), 'dsh-archive-sessions: deleted session unarchive guard');
+        hctx.effect(() => hctx.on('session/disposed', () => {
+          drainTombstones(hctx, settings).catch(() => {});
+        }), 'dsh-archive-sessions: deleted session disposal drain');
       }
       return () => {
+        for (const timer of retryTimers) clearTimeout(timer);
+        retryTimers.clear();
         disposeRoutes();
         if (filteredListSessions !== undefined && query.listSessions === filteredListSessions) {
           try { query.listSessions = originalListSessions; } catch {}
@@ -162,12 +179,16 @@ async function routeDeleteMotion(ctx, config, request) {
   return { payload: { ok: true, motion: body.motion } };
 }
 
-function mountRoutes(ctx, config) {
+function mountRoutes(ctx, config, options = {}) {
   const endpoints = [
     { method: 'GET', path: '/session-manager/list', run: () => handleList(ctx, config) },
     { method: ['GET', 'POST'], path: '/session-manager/delete-animation', raw: (request) => routeDeleteMotion(ctx, config, request) },
     { method: 'POST', path: '/session-manager/restore', run: (ids) => handleRestore(ctx, config, ids) },
-    { method: 'POST', path: '/session-manager/delete', run: (ids) => handleDelete(ctx, config, ids) },
+    { method: 'POST', path: '/session-manager/delete', run: async (ids) => {
+      const result = await handleDelete(ctx, config, ids);
+      if (Array.isArray(result?.results) && result.results.some((entry) => entry?.pending)) options.onPendingDeletes?.();
+      return result;
+    } },
   ];
   const disposers = endpoints.map(({ method, path: routePath, run, raw }) =>
     ctx.webServer.register({
@@ -243,6 +264,25 @@ async function handleList(ctx, config) {
   return { ok: true, items };
 }
 
+// Same reversible path-segment encoding used by DSH JSONL persistence (~XXXX escapes).
+export function encodeSegment(raw) {
+  if (raw.length === 0) throw new Error('cannot encode an empty path segment');
+  if (raw === '.') return '~002E';
+  if (raw === '..') return '~002E~002E';
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    const ch = String.fromCharCode(code);
+    if (ch !== '~' && /^[A-Za-z0-9._-]$/.test(ch)) out += ch;
+    else out += `~${code.toString(16).toUpperCase().padStart(4, '0')}`;
+  }
+  return out;
+}
+
+export function decodeSegment(raw) {
+  return raw.replace(/~([0-9A-Fa-f]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+}
+
 export async function sessionDirectoryIndex(root, wanted) {
   const index = new Map();
   if (!(wanted instanceof Set) || wanted.size === 0) return index;
@@ -262,7 +302,7 @@ export async function sessionDirectoryIndex(root, wanted) {
   }
   await Promise.all(projects.map(async (project) => {
     for (const child of await listDirectory(project)) {
-      if (child.isDirectory()) await add(path.join(project, child.name), child.name);
+      if (child.isDirectory()) await add(path.join(project, child.name), decodeSegment(child.name));
     }
   }));
   return index;
@@ -390,6 +430,13 @@ async function readArchivedState(ctx, config) {
     for (const id of global?.pinnedSessionIds ?? []) if (typeof id === 'string') pinned.add(id);
   };
   try {
+    const registry = ctx.workspaceRegistry;
+    if (Array.isArray(registry?.archivedSessionIds) && Array.isArray(registry?.pinnedSessionIds)) {
+      collect({ archivedSessionIds: registry.archivedSessionIds, pinnedSessionIds: registry.pinnedSessionIds });
+      return { archived, pinned };
+    }
+  } catch {}
+  try {
     const global = ctx.get?.('storageDomain')?.get?.('workspace')?.global?.get?.();
     if (global !== undefined && global !== null) {
       collect(global);
@@ -436,8 +483,7 @@ async function performDelete(ctx, config, ids) {
         archived.add(id);
       } catch (error) {
         await undoNewTombstone();
-        const code = error?.code ?? errorMessage(error);
-        if (resident) throw fail(String(code).includes('session-active') ? 'session-running' : code);
+        if (isActiveSessionError(error)) throw fail('session-running');
         throw fail('delete-failed');
       }
     }
@@ -452,9 +498,11 @@ async function performDelete(ctx, config, ids) {
       }
       freedBytes += bytes;
     }
-    if (pinned.has(id)) await bestEffort(id, 'unpin', warnings, () => ctx.workspaceRegistry.unpinSession?.(id));
-    await bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id));
-    await bestEffort(id, 'projection-cache', warnings, () => fs.rm(projectionCachePath(ctx, config, id), { force: true }));
+    await Promise.all([
+      pinned.has(id) ? bestEffort(id, 'unpin', warnings, () => ctx.workspaceRegistry.unpinSession?.(id)) : Promise.resolve(),
+      bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id)),
+      bestEffort(id, 'projection-cache', warnings, () => fs.rm(projectionCachePath(ctx, config, id), { force: true })),
+    ]);
     if (resident) throw fail('delete-queued');
     if (warnings.length === 0) {
       if (archived.has(id)) await bestEffort(id, 'archive-entry', warnings, () => dropArchiveEntry(ctx, id));
@@ -476,6 +524,13 @@ async function performDelete(ctx, config, ids) {
   };
 }
 
+function isActiveSessionError(error) {
+  return error?.name === 'WorkspaceActiveSessionError'
+    || error?.name === 'WorkspaceActiveSessionsError'
+    || String(error?.code ?? '').includes('session-active')
+    || Array.isArray(error?.activity);
+}
+
 function sessionIsBusy(ctx, id) {
   const agents = ctx.get?.('agents');
   const agent = agents?.get?.(id);
@@ -493,6 +548,16 @@ function sessionIsBusy(ctx, id) {
   return false;
 }
 
+function workspaceTracksSession(workspace, id) {
+  try {
+    const raw = workspace?.record?.sessionIds;
+    if (Array.isArray(raw)) return raw.includes(id);
+    const ids = workspace?.sessionIds;
+    if (Array.isArray(ids)) return ids.includes(id);
+  } catch {}
+  return true;
+}
+
 async function dropWorkspaceMembership(ctx, id) {
   const registry = ctx.workspaceRegistry;
   let touched = 0;
@@ -501,6 +566,7 @@ async function dropWorkspaceMembership(ctx, id) {
     for (const workspace of registry.list()) {
       if (!workspace || typeof workspace.detachSession !== 'function') continue;
       hasDetach = true;
+      if (!workspaceTracksSession(workspace, id)) continue;
       await workspace.detachSession(id);
       touched += 1;
     }
@@ -577,7 +643,7 @@ async function removeDirectory(directory) {
       lastError = error;
       const code = error?.code;
       if (code !== 'EBUSY' && code !== 'EPERM' && code !== 'ENOTEMPTY') break;
-      await new Promise((resolve) => setTimeout(resolve, 150 * (attempt + 1)));
+      await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
     }
   }
   const error = new Error(lastError?.message ?? 'storage-busy');
@@ -721,7 +787,7 @@ async function reconcileArchived(ctx, config, collectSnapshot = false) {
       const live = ctx.get?.('sessions')?.get?.(id) !== undefined
         || ctx.get?.('agents')?.get?.(id) !== undefined;
       if (live) continue;
-      if (corpus.has(id) && index.has(id)) continue;
+      if (corpus.has(id)) continue;
       let residueClean = true;
       try { await dropWorkspaceMembership(ctx, id); } catch { residueClean = false; }
       try { await fs.rm(projectionCachePath(ctx, config, id), { force: true }); } catch { residueClean = false; }
@@ -758,17 +824,32 @@ function fail(code) {
   return error;
 }
 
+async function isDirectoryPath(candidate) {
+  try {
+    return (await fs.stat(candidate)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 async function findSessionDirectory(root, id) {
-  const candidates = [path.join(root, id)];
-  for (const entry of await listDirectory(root)) {
-    if (entry.isDirectory()) candidates.push(path.join(root, entry.name, id));
+  const encoded = encodeSegment(id);
+  const names = encoded === id ? [id] : [encoded, id];
+  const directPaths = names.map((name) => path.join(root, name));
+  const [directHits, entries] = await Promise.all([
+    Promise.all(directPaths.map(isDirectoryPath)),
+    listDirectory(root),
+  ]);
+  const directIndex = directHits.indexOf(true);
+  if (directIndex !== -1) return directPaths[directIndex];
+  const candidates = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    for (const name of names) candidates.push(path.join(root, entry.name, name));
   }
-  for (const candidate of candidates) {
-    try {
-      if ((await fs.stat(candidate)).isDirectory()) return candidate;
-    } catch {}
-  }
-  return undefined;
+  if (candidates.length === 0) return undefined;
+  const hits = await Promise.all(candidates.map(async (candidate) => (await isDirectoryPath(candidate) ? candidate : null)));
+  return hits.find((candidate) => candidate !== null);
 }
 
 function configRoot(ctx, config, key, packageName, fallback) {
@@ -779,6 +860,12 @@ function configRoot(ctx, config, key, packageName, fallback) {
 }
 
 function persistenceSessionsRoot(ctx, config) {
+  if (typeof config.sessionsRoot !== 'string' || config.sessionsRoot.length === 0) {
+    try {
+      const runtimeRoot = ctx.get?.('sessionPersistence')?.root;
+      if (typeof runtimeRoot === 'string' && runtimeRoot.length > 0) return runtimeRoot;
+    } catch {}
+  }
   return configRoot(ctx, config, 'sessionsRoot', 'dsh-session-persistence-jsonl', 'sessions');
 }
 
