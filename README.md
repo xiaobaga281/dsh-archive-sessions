@@ -64,17 +64,18 @@
 | `test/` | 宿主路由、客户端、刷新与动效回归测试。 |
 | `cordis.patch.yml` | 插入 `session-manager` Loader 行。 |
 | `locale/*.json`、`icon.svg` | 插件中英文元数据与图标。 |
+| `market/index.json`、`market/icon.svg` | DSH 插件市场索引（GitHub 固定提交来源）与索引图标。 |
 | `assets/promo.png` | README 宣传图。 |
 
-## 安装
+## 安装与更新
 
-从 npm 安装：
+DSH 插件市场索引 [`market/index.json`](./market/index.json) 以 GitHub 固定提交为安装与更新来源，不再依赖 npm。可直接从 GitHub 安装或更新：
 
-```bash
-npm i dsh-archive-sessions
+```sh
+dsh plugin --profile web add github:xiaobaga281/dsh-archive-sessions
 ```
 
-然后把它加入配置档案的 `dsh.profile.bundles`（其中的 `cordis.patch.yml` 会插入 Loader 行），或通过插件管理器安装该包目录。宿主端改动需重启应用生效；客户端代码会随页面重新加载。
+然后在配置档案中启用该 bundle（其中的 `cordis.patch.yml` 会插入 Loader 行），或通过插件管理器安装该包目录。宿主端改动需重启应用生效；客户端代码会随页面重新加载。
 
 ## 开发
 

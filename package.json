@@ -18,6 +18,7 @@
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
+    "market",
     "icon.svg",
     "assets/promo.png",
     "README.md",

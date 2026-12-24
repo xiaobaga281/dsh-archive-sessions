@@ -1,0 +1,187 @@
+{
+  "format": 1,
+  "title": {
+    "en": "Session Manager Index",
+    "zh": "会话管理插件索引"
+  },
+  "description": {
+    "en": "Plugin index for dsh-archive-sessions. Every version is installed and updated from a pinned GitHub commit, without relying on npm.",
+    "zh": "dsh-archive-sessions 的插件索引。所有版本都从固定的 GitHub 提交安装与更新，不依赖 npm。"
+  },
+  "metadata": {
+    "categories": {
+      "session": {
+        "title": {
+          "en": "Session",
+          "zh": "会话"
+        }
+      }
+    },
+    "labels": {
+      "archive": {
+        "title": {
+          "en": "Archive",
+          "zh": "归档"
+        }
+      },
+      "cleanup": {
+        "title": {
+          "en": "Cleanup",
+          "zh": "清理"
+        }
+      },
+      "settings": {
+        "title": {
+          "en": "Settings",
+          "zh": "设置"
+        }
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "dsh-archive-sessions",
+      "title": {
+        "en": "Session Manager",
+        "zh": "会话管理"
+      },
+      "description": {
+        "en": "Search archived sessions, inspect on-disk size, then multi-select to restore or permanently delete them, with tombstone protection and per-session cleanup retries.",
+        "zh": "在设置页搜索已归档会话、查看磁盘占用，多选恢复或永久删除；带墓碑保护与残留清理重试。"
+      },
+      "icon": "icon.svg",
+      "author": "xiaobaga281",
+      "homepage": "https://github.com/xiaobaga281/dsh-archive-sessions#readme",
+      "repository": {
+        "url": "https://github.com/xiaobaga281/dsh-archive-sessions"
+      },
+      "metadata": {
+        "category": "session",
+        "labels": [
+          "archive",
+          "cleanup",
+          "settings"
+        ]
+      },
+      "versions": [
+        {
+          "version": "1.2.38",
+          "publishTimestamp": 1798072832,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xiaobaga281/dsh-archive-sessions",
+            "commit": "1f7088ce5d0bdab5a49ec753025da5f539d1f36f"
+          }
+        },
+        {
+          "version": "1.2.37",
+          "publishTimestamp": 1797849724,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xiaobaga281/dsh-archive-sessions",
+            "commit": "03080340f6863f6709afd852d23e84ad7795ce5c"
+          }
+        },
+        {
+          "version": "1.2.36",
+          "publishTimestamp": 1797747123,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xiaobaga281/dsh-archive-sessions",
+            "commit": "6fc799f290b50ac3607b93f391b01683df4ccadc"
+          }
+        },
+        {
+          "version": "1.2.35",
+          "publishTimestamp": 1797671640,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xiaobaga281/dsh-archive-sessions",
+            "commit": "0959b03b58ebc98fe09776a9b0b98ac237f3deee"
+          }
+        },
+        {
+          "version": "1.2.34",
+          "publishTimestamp": 1797595072,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xiaobaga281/dsh-archive-sessions",
+            "commit": "64836eebffaf81415b64ee55a2efa69223c8c824"
+          }
+        },
+        {
+          "version": "1.2.33",
+          "publishTimestamp": 1797573412,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xiaobaga281/dsh-archive-sessions",
+            "commit": "53113c7806e3509cf1571d493f44b97c1836d1ee"
+          }
+        },
+        {
+          "version": "1.2.12",
+          "publishTimestamp": 1797259843,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xiaobaga281/dsh-archive-sessions",
+            "commit": "c316fc577071667c181beef487cff7015a716dfd"
+          }
+        },
+        {
+          "version": "1.2.5",
+          "publishTimestamp": 1796019532,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xiaobaga281/dsh-archive-sessions",
+            "commit": "8a6287254cfbbdc929a2b232f5d5c3ee4dd20efe"
+          }
+        },
+        {
+          "version": "1.2.4",
+          "publishTimestamp": 1796018046,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xiaobaga281/dsh-archive-sessions",
+            "commit": "61dff8db1355f0e0881884015d2ca008f40315bf"
+          }
+        },
+        {
+          "version": "1.2.3",
+          "publishTimestamp": 1795705014,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xiaobaga281/dsh-archive-sessions",
+            "commit": "f0682ee32fdb76462305026c1d191608bb2b399a"
+          }
+        },
+        {
+          "version": "1.2.2",
+          "publishTimestamp": 1795697200,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xiaobaga281/dsh-archive-sessions",
+            "commit": "d07cb53ff9abcf0cccd713e46468b4937c736249"
+          }
+        },
+        {
+          "version": "1.2.1",
+          "publishTimestamp": 1795695713,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xiaobaga281/dsh-archive-sessions",
+            "commit": "569b26555b9a8fedfece6e7b1a27210bb86d5be7"
+          }
+        },
+        {
+          "version": "1.2.0",
+          "publishTimestamp": 1795692903,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xiaobaga281/dsh-archive-sessions",
+            "commit": "20a14f5dc93db4f1c25fc4c5926e1900dd839002"
+          }
+        }
+      ]
+    }
+  ]
+}
