@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { after, test } from 'node:test';
 
-import { apply, encodeSegment, decodeSegment } from '../index.js';
+import { apply, encodeSegment, decodeSegment, readTombstones } from '../index.js';
 
 const scratch = [];
 const owner = { principal: { kind: 'owner' } };
@@ -274,6 +274,7 @@ test('deleting a resident session frees its log at once and session/disposed ret
   await fx.listeners.get('session/disposed')({ id: 'session-040-live' });
 
   await waitFor(() => !fx.state.archivedSessionIds.includes('session-040-live'));
+  await waitFor(async () => (await readTombstones(path.join(fx.storageRoot, 'session-manager', 'pending-deletions.json'))).includes('session-040-live') === false);
 
   const tombstoneRaw = await fs.readFile(path.join(fx.storageRoot, 'session-manager', 'pending-deletions.json'), 'utf8').catch(() => null);
   if (tombstoneRaw !== null) {
@@ -314,6 +315,7 @@ test('a locked cold log drains automatically via background retry once unlocked,
     locked = false;
     await waitFor(async () => !(await fs.stat(dir).catch(() => undefined)), 3000);
     await waitFor(() => !fx.state.archivedSessionIds.includes('session-040-locked'));
+    await waitFor(async () => (await readTombstones(path.join(fx.storageRoot, 'session-manager', 'pending-deletions.json'))).includes('session-040-locked') === false);
     const tombstoneRaw = await fs.readFile(path.join(fx.storageRoot, 'session-manager', 'pending-deletions.json'), 'utf8').catch(() => null);
     const parsed = tombstoneRaw ? JSON.parse(tombstoneRaw) : [];
     assert.equal((Array.isArray(parsed) ? parsed : parsed.ids ?? []).includes('session-040-locked'), false);

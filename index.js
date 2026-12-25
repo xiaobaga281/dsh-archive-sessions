@@ -43,6 +43,47 @@ function serializeWork(locks, file, operation) {
 const deleteWorkLocks = new Map();
 const serializeDeleteWork = (file, operation) => serializeWork(deleteWorkLocks, file, operation);
 
+const removedPacers = new WeakMap();
+
+function createRemovedPacer(ctx) {
+  const queue = [];
+  let timer = null;
+  const emitOne = (id) => { try { ctx.emit?.('api-session/removed', id); } catch {} };
+  const pump = () => {
+    timer = null;
+    if (queue.length === 0) return;
+    for (const id of queue.splice(0, 12)) emitOne(id);
+    if (queue.length > 0) {
+      timer = setTimeout(pump, 40);
+      timer.unref?.();
+    }
+  };
+  return {
+    emitBatch(ids) {
+      const list = Array.isArray(ids) ? ids : [];
+      for (let i = 0; i < list.length && i < 4; i++) emitOne(list[i]);
+      if (list.length > 4) {
+        queue.push(...list.slice(4));
+        if (!timer) {
+          timer = setTimeout(pump, 40);
+          timer.unref?.();
+        }
+      }
+    },
+    dispose() {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      queue.length = 0;
+    },
+  };
+}
+
+function removedPacerFor(ctx) {
+  let pacer = removedPacers.get(ctx);
+  if (!pacer) { pacer = createRemovedPacer(ctx); removedPacers.set(ctx, pacer); }
+  return pacer;
+}
+
 function beginInternalUnarchive(id) {
   internalUnarchives.set(id, (internalUnarchives.get(id) ?? 0) + 1);
 }
@@ -105,6 +146,8 @@ export function apply(ctx, config) {
         }), 'dsh-archive-sessions: deleted session disposal drain');
       }
       return () => {
+        const removedPacer = removedPacers.get(hctx);
+        if (removedPacer) { removedPacer.dispose(); removedPacers.delete(hctx); }
         for (const timer of retryTimers) clearTimeout(timer);
         retryTimers.clear();
         disposeRoutes();
@@ -308,6 +351,33 @@ export async function sessionDirectoryIndex(root, wanted) {
   return index;
 }
 
+async function sessionDirectoryMap(root, wanted) {
+  const map = new Map();
+  if (wanted.size === 0) return map;
+  const projects = [];
+  for (const entry of await listDirectory(root)) {
+    if (!entry.isDirectory()) continue;
+    if (SAFE_ID.test(entry.name)) {
+      if (wanted.has(entry.name) && !map.has(entry.name)) map.set(entry.name, path.join(root, entry.name));
+      continue;
+    }
+    projects.push(path.join(root, entry.name));
+  }
+  let next = 0;
+  const workers = Array.from({ length: Math.min(8, projects.length) }, async () => {
+    while (next < projects.length) {
+      const project = projects[next++];
+      for (const child of await listDirectory(project)) {
+        if (!child.isDirectory()) continue;
+        const id = decodeSegment(child.name);
+        if (wanted.has(id) && !map.has(id)) map.set(id, path.join(project, child.name));
+      }
+    }
+  });
+  await Promise.all(workers);
+  return map;
+}
+
 async function measureDirectory(dir) {
   let bytes = 0;
   const parts = [];
@@ -459,67 +529,120 @@ async function performDelete(ctx, config, ids) {
   const sessionsRoot = persistenceSessionsRoot(ctx, config);
   const tombstones = tombstonePath(ctx, config);
   const { archived, pinned } = await readArchivedState(ctx, config);
+  const input = Array.isArray(ids) ? ids : [];
+  const slots = input.map((raw) => ({ id: typeof raw === 'string' ? raw : '', result: null }));
+  const candidateIds = [];
+  const candidateSet = new Set();
+  for (const slot of slots) {
+    if (!SAFE_ID.test(slot.id)) slot.result = { id: slot.id, ok: false, reason: 'invalid-session-id' };
+    else if (sessionIsBusy(ctx, slot.id)) slot.result = { id: slot.id, ok: false, reason: 'session-running' };
+    else if (!candidateSet.has(slot.id)) {
+      candidateSet.add(slot.id);
+      candidateIds.push(slot.id);
+    }
+  }
+
   let freedBytes = 0;
-  const warnings = [];
-  const { results } = await handleEach(ids, async (id) => {
-    if (sessionIsBusy(ctx, id)) throw fail('session-running');
-    const resident = sessionAttached(ctx, id);
-    const directory = await findSessionDirectory(sessionsRoot, id);
-    let createdTombstone = false;
-    try {
-      createdTombstone = await addTombstone(tombstones, id);
-    } catch (error) {
-      throw fail(error?.code === 'delete-state-unreadable' ? error.code : 'delete-state-write-failed');
-    }
-    rememberDeletedIds(tombstones, [id]);
-    const undoNewTombstone = async () => {
-      if (!createdTombstone) return;
-      await removeTombstones(tombstones, [id]).catch(() => {});
-      if (!(await readTombstones(tombstones)).includes(id)) knownDeletedFor(tombstones).delete(id);
-    };
-    if ((resident || directory !== undefined) && !archived.has(id)) {
-      try {
-        await ctx.workspaceRegistry.archiveSession(id);
-        archived.add(id);
-      } catch (error) {
-        await undoNewTombstone();
-        if (isActiveSessionError(error)) throw fail('session-running');
-        throw fail('delete-failed');
-      }
-    }
-    if (directory !== undefined) {
-      let bytes;
-      try {
-        bytes = await directoryBytes(directory);
-        await removeDirectory(directory);
-      } catch (error) {
-        if (error?.code !== 'storage-busy') throw error;
-        throw fail('delete-queued');
-      }
-      freedBytes += bytes;
-    }
-    await Promise.all([
-      pinned.has(id) ? bestEffort(id, 'unpin', warnings, () => ctx.workspaceRegistry.unpinSession?.(id)) : Promise.resolve(),
-      bestEffort(id, 'membership', warnings, () => dropWorkspaceMembership(ctx, id)),
-      bestEffort(id, 'projection-cache', warnings, () => fs.rm(projectionCachePath(ctx, config, id), { force: true })),
-    ]);
-    if (resident) throw fail('delete-queued');
-    if (warnings.length === 0) {
-      if (archived.has(id)) await bestEffort(id, 'archive-entry', warnings, () => dropArchiveEntry(ctx, id));
-      if (warnings.length === 0) await removeTombstones(tombstones, [id]).catch(() => {});
-    }
-  });
-  const mapped = results.map((entry) => entry.reason === 'delete-queued' ? { id: entry.id, ok: true, pending: true } : entry);
+  const itemResults = new Map();
+  const toRemove = [];
+  const rollbackCreated = [];
   let stillQueued = new Set();
-  try { stillQueued = new Set(await readTombstones(tombstones)); } catch {}
+
+  if (candidateIds.length > 0) {
+    const wanted = new Set(candidateIds);
+    const [dirMap, preAdd] = await Promise.all([
+      sessionDirectoryMap(sessionsRoot, wanted),
+      addTombstonesBatch(tombstones, candidateIds).then(
+        (value) => ({ ok: true, value }),
+        (error) => ({ ok: false, error }),
+      ),
+    ]);
+    if (!preAdd.ok) {
+      const reason = preAdd.error?.code === 'delete-state-unreadable' ? preAdd.error.code : 'delete-state-write-failed';
+      for (const id of candidateIds) itemResults.set(id, { result: { id, ok: false, reason }, warnings: [] });
+    } else {
+      const addedSet = new Set(preAdd.value.added);
+      let cursor = 0;
+      const workers = Array.from({ length: Math.min(6, candidateIds.length) }, async () => {
+        while (cursor < candidateIds.length) {
+          const id = candidateIds[cursor++];
+          const entryWarnings = [];
+          let result = { id, ok: true };
+          try {
+            if (sessionIsBusy(ctx, id)) {
+              if (addedSet.has(id)) rollbackCreated.push(id);
+              throw fail('session-running');
+            }
+            const resident = sessionAttached(ctx, id);
+            let directory = dirMap.get(id);
+            if (directory === undefined) directory = await findSessionDirectory(sessionsRoot, id);
+            if ((resident || directory !== undefined) && !archived.has(id)) {
+              try {
+                await ctx.workspaceRegistry.archiveSession(id);
+                archived.add(id);
+              } catch (error) {
+                if (addedSet.has(id)) rollbackCreated.push(id);
+                if (isActiveSessionError(error)) throw fail('session-running');
+                throw fail('delete-failed');
+              }
+            }
+            if (directory !== undefined) {
+              let bytes;
+              try {
+                bytes = await directoryBytes(directory);
+                await removeDirectory(directory);
+              } catch (error) {
+                if (error?.code !== 'storage-busy') throw error;
+                throw fail('delete-queued');
+              }
+              freedBytes += bytes;
+            }
+            await Promise.all([
+              pinned.has(id) ? bestEffort(id, 'unpin', entryWarnings, () => ctx.workspaceRegistry.unpinSession?.(id)) : Promise.resolve(),
+              bestEffort(id, 'membership', entryWarnings, () => dropWorkspaceMembership(ctx, id)),
+              bestEffort(id, 'projection-cache', entryWarnings, () => fs.rm(projectionCachePath(ctx, config, id), { force: true })),
+            ]);
+            if (resident) throw fail('delete-queued');
+            if (entryWarnings.length === 0) {
+              if (archived.has(id)) await bestEffort(id, 'archive-entry', entryWarnings, () => dropArchiveEntry(ctx, id));
+              if (entryWarnings.length === 0) toRemove.push(id);
+            }
+          } catch (error) {
+            result = { id, ok: false, reason: error?.code ?? errorMessage(error) };
+          }
+          itemResults.set(id, { result, warnings: entryWarnings });
+        }
+      });
+      await Promise.all(workers);
+    }
+
+    const removeIds = [...new Set([...toRemove, ...rollbackCreated])];
+    if (removeIds.length > 0) await removeTombstones(tombstones, removeIds).catch(() => {});
+    try { stillQueued = new Set(await readTombstones(tombstones)); } catch {}
+    for (const id of rollbackCreated) {
+      if (!stillQueued.has(id)) knownDeletedFor(tombstones).delete(id);
+    }
+  }
+
+  const orderedResults = [];
+  const orderedWarnings = [];
+  for (const slot of slots) {
+    if (slot.result) { orderedResults.push(slot.result); continue; }
+    const got = itemResults.get(slot.id) ?? { result: { id: slot.id, ok: false, reason: 'delete-failed' }, warnings: [] };
+    orderedResults.push(got.result);
+    orderedWarnings.push(...got.warnings);
+  }
+  const mapped = orderedResults.map((entry) => entry.reason === 'delete-queued' ? { id: entry.id, ok: true, pending: true } : entry);
+  const emitList = [];
   for (const entry of mapped) {
     if (!entry.ok && !stillQueued.has(entry.id)) continue;
-    try { ctx.emit?.('api-session/removed', entry.id); } catch {}
+    emitList.push(entry.id);
   }
+  removedPacerFor(ctx).emitBatch(emitList);
   return {
     ok: mapped.every((entry) => entry.ok),
     freedBytes,
-    warnings,
+    warnings: orderedWarnings,
     results: mapped,
   };
 }
@@ -706,6 +829,26 @@ export async function addTombstone(file, id) {
   });
 }
 
+async function addTombstonesBatch(file, ids) {
+  const unique = [...new Set(ids.filter((id) => typeof id === 'string' && SAFE_ID.test(id)))];
+  if (unique.length === 0) return { added: [] };
+  return withTombstoneLock(file, async () => {
+    const current = await readTombstonesStrict(file);
+    const present = new Set(current);
+    const added = [];
+    for (const id of unique) {
+      if (!present.has(id)) {
+        present.add(id);
+        current.push(id);
+        added.push(id);
+      }
+    }
+    if (added.length > 0) await persistTombstones(file, current);
+    rememberDeletedIds(file, unique);
+    return { added };
+  });
+}
+
 export async function removeTombstones(file, ids) {
   const done = new Set(ids);
   return withTombstoneLock(file, async () => {
@@ -836,20 +979,20 @@ async function findSessionDirectory(root, id) {
   const encoded = encodeSegment(id);
   const names = encoded === id ? [id] : [encoded, id];
   const directPaths = names.map((name) => path.join(root, name));
-  const [directHits, entries] = await Promise.all([
-    Promise.all(directPaths.map(isDirectoryPath)),
-    listDirectory(root),
-  ]);
+  const directHits = await Promise.all(directPaths.map(isDirectoryPath));
   const directIndex = directHits.indexOf(true);
   if (directIndex !== -1) return directPaths[directIndex];
   const candidates = [];
-  for (const entry of entries) {
+  for (const entry of await listDirectory(root)) {
     if (!entry.isDirectory()) continue;
     for (const name of names) candidates.push(path.join(root, entry.name, name));
   }
-  if (candidates.length === 0) return undefined;
-  const hits = await Promise.all(candidates.map(async (candidate) => (await isDirectoryPath(candidate) ? candidate : null)));
-  return hits.find((candidate) => candidate !== null);
+  for (let offset = 0; offset < candidates.length; offset += 64) {
+    const hits = await Promise.all(candidates.slice(offset, offset + 64).map(async (candidate) => (await isDirectoryPath(candidate) ? candidate : null)));
+    const found = hits.find((candidate) => candidate !== null);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 function configRoot(ctx, config, key, packageName, fallback) {

@@ -560,6 +560,11 @@ window.__ModuleLoader__.load({
     }
 
     function starCaptureRow(row, originX, originY, width, height, background, view, styleCache) {
+      const visLeft = view ? Math.max(originX, Math.ceil(view.left)) : originX;
+      const visTop = view ? Math.max(originY, Math.ceil(view.top)) : originY;
+      const visRight = view ? Math.min(originX + width, Math.floor(view.right)) : originX + width;
+      const visBottom = view ? Math.min(originY + height, Math.floor(view.bottom)) : originY + height;
+      if (visRight <= visLeft || visBottom <= visTop) return null;
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, width);
       canvas.height = Math.max(1, height);
@@ -577,11 +582,6 @@ window.__ModuleLoader__.load({
       };
       g.fillStyle = 'rgb(' + Math.round(background[0]) + ',' + Math.round(background[1]) + ',' + Math.round(background[2]) + ')';
       g.fillRect(0, 0, canvas.width, canvas.height);
-      const visLeft = view ? Math.max(originX, Math.ceil(view.left)) : originX;
-      const visTop = view ? Math.max(originY, Math.ceil(view.top)) : originY;
-      const visRight = view ? Math.min(originX + width, Math.floor(view.right)) : originX + width;
-      const visBottom = view ? Math.min(originY + height, Math.floor(view.bottom)) : originY + height;
-      if (visRight <= visLeft || visBottom <= visTop) return null;
 
       const box = row.querySelector('.sm-checkbox');
       if (box) {
@@ -1248,7 +1248,11 @@ window.__ModuleLoader__.load({
           prep.timer = 0;
           if (get() !== prep || prep.cancelled) return;
           try {
-            if (prep.next < prep.entries.length) entryAt(prep, prep.next++);
+            const sliceStart = performance.now();
+            while (prep.next < prep.entries.length) {
+              entryAt(prep, prep.next++);
+              if (performance.now() - sliceStart >= 8) break;
+            }
             prep.complete = prep.next >= prep.entries.length;
           } catch (error) {
             cancel(prep);
@@ -1300,40 +1304,13 @@ window.__ModuleLoader__.load({
       const width = Math.min(Math.ceil(tableRect.right + padRight), view.right) - canvasLeft;
       const height = Math.min(Math.ceil(tableRect.bottom + padBottom), view.bottom) - canvasTop;
       if (width <= 0 || height <= 0) return null;
-      const geometry = [];
+      const entries = [];
       for (const node of rowNodes) {
         const rect = node.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) continue;
-        geometry.push({ node, rect });
-      }
-      const styles = geometry.map((item) => styleFor(styleCache, item.node));
-      const entries = [];
-      for (let gi = 0; gi < geometry.length; gi++) {
-        const node = geometry[gi].node;
-        const rect = geometry[gi].rect;
-        const style = styles[gi];
-        const rawBackground = starColor(style.backgroundColor);
-        const background = starComposite(rawBackground, tableBackground);
-        const borderRaw = starColor(style.borderTopColor);
-        const border = starComposite(borderRaw, background);
-        const originX = Math.floor(rect.left);
-        const originY = Math.floor(rect.top);
-        entries.push({
-          node: node,
-          rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
-          originX: originX,
-          originY: originY,
-          sampleWidth: Math.ceil(rect.right) - originX,
-          sampleHeight: Math.ceil(rect.bottom) - originY,
-          background: background,
-          border: border,
-          paddingTop: parseFloat(style.paddingTop) || 0,
-          paddingBottom: parseFloat(style.paddingBottom) || 0,
-          borderWidth: parseFloat(style.borderTopWidth) || 0,
-          savedStyle: node.style.cssText,
-          done: false,
-          particles: null,
-        });
+        if (Math.min(Math.ceil(rect.right), view.right) <= Math.max(Math.floor(rect.left), view.left)
+          || Math.min(Math.ceil(rect.bottom), view.bottom) <= Math.max(Math.floor(rect.top), view.top)) continue;
+        entries.push(starEntryFromRow(node, rect, styleCache, tableBackground));
       }
       return {
         table: table,
@@ -1370,30 +1347,85 @@ window.__ModuleLoader__.load({
     function starPreparedUsable(prep, table, ids) {
       if (!prep || prep.cancelled || prep.table !== table || prep.key !== ids.join('\u0001') || !table.isConnected) return false;
       const rect = table.getBoundingClientRect(), t = prep.tableRect;
-      if (rect.left !== t.left || rect.top !== t.top || rect.right !== t.right || rect.bottom !== t.bottom) return false;
+      if (rect.left !== t.left || rect.top !== t.top) return false;
       const rawView = viewClip(table, 0, 0, window.innerWidth, window.innerHeight), v = prep.view;
       if (Math.ceil(rawView.left) !== v.left || Math.ceil(rawView.top) !== v.top
         || Math.floor(rawView.right) !== v.right || Math.floor(rawView.bottom) !== v.bottom) return false;
       for (const node of prep.rowNodes) if (!node.isConnected || !table.contains(node)) return false;
-      for (const entry of prep.entries) {
-        const live = entry.node.getBoundingClientRect(), e = entry.rect;
-        if (live.left !== e.left || live.top !== e.top || live.right !== e.right || live.bottom !== e.bottom || live.width !== e.width || live.height !== e.height) return false;
-        if (entry.node.style.cssText !== entry.savedStyle) return false;
-      }
       return true;
+    }
+
+    function starEntryFromRow(node, rect, styleCache, tableBackground) {
+      const style = styleFor(styleCache, node);
+      const background = starComposite(starColor(style.backgroundColor), tableBackground);
+      const border = starComposite(starColor(style.borderTopColor), background);
+      const originX = Math.floor(rect.left);
+      const originY = Math.floor(rect.top);
+      return {
+        node: node,
+        rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
+        originX: originX,
+        originY: originY,
+        sampleWidth: Math.ceil(rect.right) - originX,
+        sampleHeight: Math.ceil(rect.bottom) - originY,
+        background: background,
+        border: border,
+        paddingTop: parseFloat(style.paddingTop) || 0,
+        paddingBottom: parseFloat(style.paddingBottom) || 0,
+        borderWidth: parseFloat(style.borderTopWidth) || 0,
+        savedStyle: node.style.cssText,
+        done: false,
+        particles: null,
+      };
     }
 
     function starTakePreparation(table, ids) {
       const cached = starPrepared;
       if (starPreparedUsable(cached, table, ids)) {
-        starPrepared = null;
-        stopPrepared(cached);
-        for (let i = cached.next; i < cached.entries.length; i++) {
-          if (!cached.entries[i].done) starPrepareEntry(cached, i);
+        const tableRect = table.getBoundingClientRect();
+        const view = cached.view;
+        view.styles = new Map();
+        const currentBg = starResolveBackground(table, view.styles);
+        const canvasLeft = Math.max(Math.floor(tableRect.left - 28), view.left);
+        const canvasTop = Math.max(Math.floor(tableRect.top - 96), view.top);
+        const width = Math.min(Math.ceil(tableRect.right + 180), view.right) - canvasLeft;
+        const height = Math.min(Math.ceil(tableRect.bottom + 24), view.bottom) - canvasTop;
+        if (width > 0 && height > 0 && String(currentBg) === String(cached.tableBackground)) {
+          starPrepared = null;
+          stopPrepared(cached);
+          const previous = new Map(cached.entries.map((entry) => [entry.node, entry]));
+          const entries = [];
+          for (const node of cached.rowNodes) {
+            const rect = node.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) continue;
+            if (Math.min(Math.ceil(rect.right), view.right) <= Math.max(Math.floor(rect.left), view.left)
+              || Math.min(Math.ceil(rect.bottom), view.bottom) <= Math.max(Math.floor(rect.top), view.top)) continue;
+            const next = starEntryFromRow(node, rect, view.styles, cached.tableBackground);
+            const old = previous.get(node);
+            if (old && old.done && next.background.every((v, i) => v === old.background[i])
+              && next.border.every((v, i) => v === old.border[i])
+              && next.originX === old.originX && next.originY === old.originY
+              && next.sampleWidth === old.sampleWidth && next.sampleHeight === old.sampleHeight
+              && next.paddingTop === old.paddingTop && next.paddingBottom === old.paddingBottom
+              && next.borderWidth === old.borderWidth
+              && next.rect.left === old.rect.left && next.rect.top === old.rect.top && next.rect.width === old.rect.width
+              && next.rect.height === old.rect.height && next.savedStyle === old.savedStyle) {
+              entries.push(old);
+            } else {
+              entries.push(next);
+            }
+          }
+          cached.entries = entries;
+          cached.tableRect = { left: tableRect.left, top: tableRect.top, right: tableRect.right, bottom: tableRect.bottom };
+          cached.canvasLeft = canvasLeft;
+          cached.canvasTop = canvasTop;
+          cached.width = width;
+          cached.height = height;
+          for (let i = 0; i < entries.length; i++) if (!entries[i].done) starPrepareEntry(cached, i);
+          cached.next = entries.length;
+          cached.complete = true;
+          return cached;
         }
-        cached.next = cached.entries.length;
-        cached.complete = true;
-        return cached;
       }
       starCancelPrepared();
       const prep = starCreatePreparation(table, ids);
@@ -1414,7 +1446,8 @@ window.__ModuleLoader__.load({
         if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return resolve();
         if (document.hidden) return resolve();
         const wanted = new Set(ids);
-        const rowNodes = Array.from(table.querySelectorAll('.sm-row-body'))
+        const bodyNodes = table.querySelectorAll('.sm-row-body');
+        const rowNodes = Array.from(bodyNodes)
           .filter((node) => wanted.has(node.getAttribute('data-session-id')));
         if (rowNodes.length === 0) return resolve();
         const lastBatch = rowNodes.length === table.querySelectorAll('.sm-row-body').length;
@@ -1718,7 +1751,7 @@ window.__ModuleLoader__.load({
           const i = (py * (clip?.width ?? 0) + x) * 4;
           const ink = clip?.pixels?.subarray(i, i + 3);
           const tint = ink?.length === 3 ? rgbMix(palette, Array.from(ink), 0.24) : palette;
-          chips.push({
+          const chip = {
             at: (lo + hi) / 2 + 26,
             y,
             width: 2.8 + seed() * 1.8,
@@ -1729,7 +1762,11 @@ window.__ModuleLoader__.load({
             turn: (seed() - 0.5) * 21,
             shadow: 52 + seed() * 27 - y * 0.15,
             color: rgbMix(tint, row.background, 0.08 + seed() * 0.37),
-          });
+          };
+          chip.colorFront = rgbString(chip.color);
+          const grey = Math.round(chip.color.reduce((a, b) => a + b, 0) / 3);
+          chip.colorBack = rgbString(rgbMix([grey, grey, grey], row.background, 0.44));
+          chips.push(chip);
         }
       }
       return chips;
@@ -1833,13 +1870,11 @@ window.__ModuleLoader__.load({
         const roll = Math.cos(chip.turn * age);
         const length = chip.length * (0.18 + 0.82 * starSmoothstep(0, 0.049, age));
         const width = chip.width * (0.18 + 0.82 * Math.abs(roll));
-        const grey = Math.round(chip.color.reduce((a, b) => a + b, 0) / 3);
-        const color = roll < 0 ? rgbMix([grey, grey, grey], row.background, 0.44) : chip.color;
         g.save();
         g.translate(x, y);
         g.rotate(angle);
         g.globalAlpha = alpha;
-        g.fillStyle = rgbString(color);
+        g.fillStyle = roll < 0 ? chip.colorBack : chip.colorFront;
         g.beginPath();
         g.moveTo(-length / 2, -width * 0.51);
         g.lineTo(length * 0.48, -width * 0.44);
@@ -1962,21 +1997,31 @@ window.__ModuleLoader__.load({
           if (!aborted) safety = setTimeout(() => { if (rows.some((row) => row.node.isConnected)) restore(); }, 3000);
         }
 
-        const collapseBefore = (order) => rows.reduce((sum, row) => sum + (row.order < order ? row.height * row.progress : 0), 0);
+        const orderPositions = new Int32Array(rows.length ? rows[rows.length - 1].order + 1 : 1);
+        for (let i = 0; i < rows.length; i++) orderPositions[rows[i].order] = i;
+        const prefixHeight = new Float64Array(rows.length + 1);
+        const updatePrefixHeights = () => {
+          prefixHeight[0] = 0;
+          for (let i = 0; i < rows.length; i++) prefixHeight[i + 1] = prefixHeight[i] + rows[i].height * rows[i].progress;
+        };
+        const collapseBefore = (order) => prefixHeight[orderPositions[order]];
         function collapse(row, progress) {
-          if (progress === row.progress) return;
+          const prevProgress = row.progress;
+          if (progress === prevProgress) return;
           row.progress = progress;
           const keep = 1 - progress;
           const style = row.node.style;
-          style.boxSizing = 'border-box';
-          style.overflow = 'hidden';
-          style.minHeight = '0';
+          if (prevProgress === 0) {
+            style.boxSizing = 'border-box';
+            style.overflow = 'hidden';
+            style.minHeight = '0';
+            style.visibility = 'hidden';
+            style.pointerEvents = 'none';
+          }
           style.height = (row.height * keep).toFixed(3) + 'px';
           style.paddingTop = (row.paddingTop * keep).toFixed(3) + 'px';
           style.paddingBottom = (row.paddingBottom * keep).toFixed(3) + 'px';
           style.borderTopWidth = (row.borderTop * keep).toFixed(3) + 'px';
-          style.visibility = 'hidden';
-          style.pointerEvents = 'none';
         }
 
         function draw(time) {
@@ -1995,7 +2040,8 @@ window.__ModuleLoader__.load({
             const together = starSmoothstep(last.collapseAt, last.collapseAt + SHRED.settle * rate, time);
             for (const row of remainder) collapse(row, together);
           }
-          const removedHeight = rows.reduce((sum, row) => sum + row.height * row.progress, 0);
+          updatePrefixHeights();
+          const removedHeight = prefixHeight[rows.length];
           const emptyProgress = Math.min(1, removedHeight / bodyHeight);
           const addedHeight = reserveHeight * emptyProgress;
           if (reserve && message) {
@@ -2636,6 +2682,7 @@ window.__ModuleLoader__.load({
             if (exitPromise) await exitPromise;
             feedback.show('error', `${t('loadFailed')}${String(error?.message ?? error)}`, '', 'page');
           } finally {
+            const pageRefresh = refresh({ silent: true });
             if (route === 'delete') {
               try {
                 await refreshSessions();
@@ -2643,7 +2690,7 @@ window.__ModuleLoader__.load({
                 console.warn('dsh-archive-sessions: sidebar refresh failed', error);
               }
             }
-            await refresh({ silent: true });
+            try { await pageRefresh; } catch {}
             actionRef.current = null;
             if (aliveRef.current) setBusy(false);
           }
