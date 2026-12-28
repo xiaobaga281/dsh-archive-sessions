@@ -277,6 +277,7 @@ window.__ModuleLoader__.load({
 .sm-row { display: grid; grid-template-columns: 24px minmax(0, 2fr) minmax(0, 1.55fr) minmax(112px, max-content) minmax(72px, max-content); align-items: center; gap: 10px; padding: 10px 16px; border-top: 0.5px solid var(--dsw-alias-border-l2); font-size: 13px; line-height: 20px; }
 .sm-row-head { border-top: 0; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; border-radius: 0; padding-top: 4px; padding-bottom: 6px; }
 .sm-row-body { background: transparent; color: var(--dsw-alias-label-primary); }
+.sm-row-body { contain: layout style; }
 .sm-row-body:hover, .sm-row-body[data-selected] { background: var(--dsw-alias-interactive-bg-hover); }
 .sm-exit-reserve { position: relative; height: 0; pointer-events: none; }
 .sm-exit-reserve > .sm-empty { position: absolute; left: 0; right: 0; top: 0; opacity: 0; }
@@ -323,10 +324,19 @@ window.__ModuleLoader__.load({
       return body;
     }
 
+    let pendingDeleteGate = null;
+
     async function postBody(routePath, payload) {
+      const headers = { 'content-type': 'application/json' };
+      if (routePath === '/session-manager/delete' && pendingDeleteGate) {
+        const gate = pendingDeleteGate;
+        pendingDeleteGate = null;
+        headers['x-session-manager-exit-gate'] = gate.id;
+        headers['x-session-manager-exit-wait'] = String(gate.waitMs);
+      }
       const { response, body } = await requestJson(routePath, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers,
         body: JSON.stringify(payload),
       });
       if (!response.ok || !body) throw new Error(body?.error ?? `HTTP ${response.status}`);
@@ -559,16 +569,32 @@ window.__ModuleLoader__.load({
       return style;
     }
 
+    let starCaptureCanvas = null;
+    let starCaptureCtx = null;
+    let starCaptureDoc = null;
+    let starInkScratch = null;
+    const starFontMetrics = new Map();
+
     function starCaptureRow(row, originX, originY, width, height, background, view, styleCache) {
       const visLeft = view ? Math.max(originX, Math.ceil(view.left)) : originX;
       const visTop = view ? Math.max(originY, Math.ceil(view.top)) : originY;
       const visRight = view ? Math.min(originX + width, Math.floor(view.right)) : originX + width;
       const visBottom = view ? Math.min(originY + height, Math.floor(view.bottom)) : originY + height;
       if (visRight <= visLeft || visBottom <= visTop) return null;
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, width);
-      canvas.height = Math.max(1, height);
-      const g = canvas.getContext('2d', { willReadFrequently: true });
+      const w = Math.max(1, width);
+      const h = Math.max(1, height);
+      if (!starCaptureCanvas || starCaptureDoc !== document) {
+        starCaptureCanvas = document.createElement('canvas');
+        starCaptureCanvas.width = w;
+        starCaptureCanvas.height = h;
+        starCaptureCtx = starCaptureCanvas.getContext('2d', { willReadFrequently: true });
+        starCaptureDoc = document;
+      } else {
+        if (starCaptureCanvas.width < w) starCaptureCanvas.width = w;
+        if (starCaptureCanvas.height < h) starCaptureCanvas.height = h;
+      }
+      const canvas = starCaptureCanvas;
+      const g = starCaptureCtx;
       if (!g) return null;
       const cache = styleCache || view?.styles;
       const styleOf = (element) => {
@@ -581,7 +607,7 @@ window.__ModuleLoader__.load({
         return style;
       };
       g.fillStyle = 'rgb(' + Math.round(background[0]) + ',' + Math.round(background[1]) + ',' + Math.round(background[2]) + ')';
-      g.fillRect(0, 0, canvas.width, canvas.height);
+      g.fillRect(0, 0, w, h);
 
       const box = row.querySelector('.sm-checkbox');
       if (box) {
@@ -653,6 +679,11 @@ window.__ModuleLoader__.load({
           }
         }
         if (clipRight <= clipLeft || clipBottom <= clipTop) continue;
+        if (typeof range.selectNodeContents === 'function') {
+          range.selectNodeContents(node);
+          const nr = range.getBoundingClientRect();
+          if (nr.width <= 0 || nr.height <= 0 || nr.right <= clipLeft || nr.left >= clipRight || nr.bottom <= clipTop || nr.top >= clipBottom) continue;
+        }
 
         g.save();
         g.beginPath();
@@ -665,9 +696,16 @@ window.__ModuleLoader__.load({
         g.fillStyle = inkColor;
         g.textAlign = 'left';
         g.textBaseline = 'alphabetic';
-        const metrics = g.measureText('Hg');
-        const ascent = Number.isFinite(metrics.fontBoundingBoxAscent) ? metrics.fontBoundingBoxAscent : parseFloat(cs.fontSize) * 0.8;
-        const descent = Number.isFinite(metrics.fontBoundingBoxDescent) ? metrics.fontBoundingBoxDescent : parseFloat(cs.fontSize) * 0.2;
+        let fm = starFontMetrics.get(cs.font);
+        if (!fm) {
+          const metrics = g.measureText('Hg');
+          fm = {
+            ascent: Number.isFinite(metrics.fontBoundingBoxAscent) ? metrics.fontBoundingBoxAscent : parseFloat(cs.fontSize) * 0.8,
+            descent: Number.isFinite(metrics.fontBoundingBoxDescent) ? metrics.fontBoundingBoxDescent : parseFloat(cs.fontSize) * 0.2,
+          };
+          if (starFontMetrics.size < 64) starFontMetrics.set(cs.font, fm);
+        }
+        const { ascent, descent } = fm;
         let lastBaseline = null;
         const oneWay = cs.whiteSpace === 'nowrap' && !/[\u0590-\u08FF\u202A-\u202E]/.test(text);
         for (let i = 0; i < text.length;) {
@@ -697,21 +735,32 @@ window.__ModuleLoader__.load({
         g.restore();
       }
 
-      const data = g.getImageData(0, 0, canvas.width, canvas.height).data;
+      const data = g.getImageData(0, 0, w, h).data;
       const bgR = Math.round(background[0]);
       const bgG = Math.round(background[1]);
       const bgB = Math.round(background[2]);
-      const total = canvas.width * canvas.height;
-      const ink = new Int32Array(total);
+      const total = w * h;
+      if (total === 0) return { ink: new Int32Array(0), pixels: data, width: w, height: h };
+      if (!starInkScratch || starInkScratch.length < total) starInkScratch = new Int32Array(total);
+      const ink = starInkScratch;
+      const scanLeft = Math.max(0, Math.floor(visLeft - originX));
+      const scanTop = Math.max(0, Math.floor(visTop - originY));
+      const scanRight = Math.min(w, Math.ceil(visRight - originX));
+      const scanBottom = Math.min(h, Math.ceil(visBottom - originY));
+      const bgU32 = new Uint32Array(new Uint8ClampedArray([bgR, bgG, bgB, 255]).buffer)[0];
+      const words = (data.byteOffset & 3) === 0 ? new Uint32Array(data.buffer, data.byteOffset, total) : null;
       let inkCount = 0;
-      for (let pixel = 0, i = 0; pixel < total; pixel++, i += 4) {
-        const r = data[i];
-        const gg = data[i + 1];
-        const b = data[i + 2];
-        const diff = Math.max(Math.abs(r - bgR), Math.abs(gg - bgG), Math.abs(b - bgB));
-        if (diff >= 13) ink[inkCount++] = pixel;
+      for (let y = scanTop; y < scanBottom; y++) {
+        const rowOffset = y * w;
+        for (let x = scanLeft; x < scanRight; x++) {
+          const pixel = rowOffset + x;
+          if (words && words[pixel] === bgU32) continue;
+          const i = pixel << 2;
+          const diff = Math.max(Math.abs(data[i] - bgR), Math.abs(data[i + 1] - bgG), Math.abs(data[i + 2] - bgB));
+          if (diff >= 13) ink[inkCount++] = pixel;
+        }
       }
-      return { ink: inkCount === total ? ink : ink.slice(0, inkCount), pixels: data, width: canvas.width, height: canvas.height };
+      return { ink: ink.slice(0, inkCount), pixels: data, width: w, height: h };
     }
 
     const STAR_UNIT = new Float64Array(256);
@@ -1021,7 +1070,16 @@ window.__ModuleLoader__.load({
           data[offset++] = dust[src] + localX;
           data[offset++] = dust[src + 1] + localY;
           data[offset++] = Math.min(1, dust[src + 2] * palette.dustAlpha);
-          for (let k = 3; k < 13; k++) data[offset++] = dust[src + k];
+          data[offset++] = dust[src + 3];
+          data[offset++] = dust[src + 4];
+          data[offset++] = dust[src + 5];
+          data[offset++] = dust[src + 6];
+          data[offset++] = dust[src + 7];
+          data[offset++] = dust[src + 8];
+          data[offset++] = dust[src + 9];
+          data[offset++] = dust[src + 10];
+          data[offset++] = dust[src + 11];
+          data[offset++] = dust[src + 12];
         }
       }
       for (const row of rows) {
@@ -1033,7 +1091,17 @@ window.__ModuleLoader__.load({
           const src = i * 13;
           data[offset++] = core[src] + localX;
           data[offset++] = core[src + 1] + localY;
-          for (let k = 2; k < 13; k++) data[offset++] = core[src + k];
+          data[offset++] = core[src + 2];
+          data[offset++] = core[src + 3];
+          data[offset++] = core[src + 4];
+          data[offset++] = core[src + 5];
+          data[offset++] = core[src + 6];
+          data[offset++] = core[src + 7];
+          data[offset++] = core[src + 8];
+          data[offset++] = core[src + 9];
+          data[offset++] = core[src + 10];
+          data[offset++] = core[src + 11];
+          data[offset++] = core[src + 12];
         }
       }
       const buffer = engine.buffer || gl.createBuffer();
@@ -1240,6 +1308,52 @@ window.__ModuleLoader__.load({
       starPrepared = null;
     }
 
+    function visibleRowRange(rowNodes, viewTop, viewBottom) {
+      const len = rowNodes.length;
+      if (len === 0) return [];
+      const result = [];
+      if (len <= 24) {
+        for (let i = 0; i < len; i++) {
+          const node = rowNodes[i];
+          const rect = node.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          if (Math.ceil(rect.bottom) <= viewTop || Math.floor(rect.top) >= viewBottom) continue;
+          result.push({ node, rect, index: i });
+        }
+        return result;
+      }
+      const firstRect = rowNodes[0].getBoundingClientRect();
+      const lastRect = rowNodes[len - 1].getBoundingClientRect();
+      if (firstRect.top > lastRect.top) {
+        for (let i = 0; i < len; i++) {
+          const node = rowNodes[i];
+          const rect = node.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          if (Math.ceil(rect.bottom) <= viewTop || Math.floor(rect.top) >= viewBottom) continue;
+          result.push({ node, rect, index: i });
+        }
+        return result;
+      }
+      if (Math.ceil(lastRect.bottom) <= viewTop || Math.floor(firstRect.top) >= viewBottom) return result;
+      let lo = 0;
+      let hi = len - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        const rect = mid === 0 ? firstRect : mid === len - 1 ? lastRect : rowNodes[mid].getBoundingClientRect();
+        if (Math.ceil(rect.bottom) <= viewTop) lo = mid + 1;
+        else hi = mid;
+      }
+      for (let i = lo; i < len; i++) {
+        const node = rowNodes[i];
+        const rect = i === 0 ? firstRect : i === len - 1 ? lastRect : node.getBoundingClientRect();
+        if (Math.floor(rect.top) >= viewBottom) break;
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        if (Math.ceil(rect.bottom) <= viewTop) continue;
+        result.push({ node, rect, index: i });
+      }
+      return result;
+    }
+
     function schedulePrepared(get, cancel, prep, entryAt) {
       const schedule = () => {
         if (get() !== prep || prep.cancelled || prep.complete) return;
@@ -1251,7 +1365,7 @@ window.__ModuleLoader__.load({
             const sliceStart = performance.now();
             while (prep.next < prep.entries.length) {
               entryAt(prep, prep.next++);
-              if (performance.now() - sliceStart >= 8) break;
+              if (performance.now() - sliceStart >= 6) break;
             }
             prep.complete = prep.next >= prep.entries.length;
           } catch (error) {
@@ -1304,12 +1418,10 @@ window.__ModuleLoader__.load({
       const width = Math.min(Math.ceil(tableRect.right + padRight), view.right) - canvasLeft;
       const height = Math.min(Math.ceil(tableRect.bottom + padBottom), view.bottom) - canvasTop;
       if (width <= 0 || height <= 0) return null;
+      const visible = visibleRowRange(rowNodes, view.top, view.bottom);
       const entries = [];
-      for (const node of rowNodes) {
-        const rect = node.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) continue;
-        if (Math.min(Math.ceil(rect.right), view.right) <= Math.max(Math.floor(rect.left), view.left)
-          || Math.min(Math.ceil(rect.bottom), view.bottom) <= Math.max(Math.floor(rect.top), view.top)) continue;
+      for (const { node, rect } of visible) {
+        if (Math.min(Math.ceil(rect.right), view.right) <= Math.max(Math.floor(rect.left), view.left)) continue;
         entries.push(starEntryFromRow(node, rect, styleCache, tableBackground));
       }
       return {
@@ -1351,7 +1463,7 @@ window.__ModuleLoader__.load({
       const rawView = viewClip(table, 0, 0, window.innerWidth, window.innerHeight), v = prep.view;
       if (Math.ceil(rawView.left) !== v.left || Math.ceil(rawView.top) !== v.top
         || Math.floor(rawView.right) !== v.right || Math.floor(rawView.bottom) !== v.bottom) return false;
-      for (const node of prep.rowNodes) if (!node.isConnected || !table.contains(node)) return false;
+      for (const node of prep.rowNodes) if (!node.isConnected || (node.parentNode !== table && !table.contains(node))) return false;
       return true;
     }
 
@@ -1394,12 +1506,10 @@ window.__ModuleLoader__.load({
           starPrepared = null;
           stopPrepared(cached);
           const previous = new Map(cached.entries.map((entry) => [entry.node, entry]));
+          const visible = visibleRowRange(cached.rowNodes, view.top, view.bottom);
           const entries = [];
-          for (const node of cached.rowNodes) {
-            const rect = node.getBoundingClientRect();
-            if (rect.width <= 0 || rect.height <= 0) continue;
-            if (Math.min(Math.ceil(rect.right), view.right) <= Math.max(Math.floor(rect.left), view.left)
-              || Math.min(Math.ceil(rect.bottom), view.bottom) <= Math.max(Math.floor(rect.top), view.top)) continue;
+          for (const { node, rect } of visible) {
+            if (Math.min(Math.ceil(rect.right), view.right) <= Math.max(Math.floor(rect.left), view.left)) continue;
             const next = starEntryFromRow(node, rect, view.styles, cached.tableBackground);
             const old = previous.get(node);
             if (old && old.done && next.background.every((v, i) => v === old.background[i])
@@ -1469,13 +1579,51 @@ window.__ModuleLoader__.load({
           savedStyle: entry.savedStyle, particles: entry.particles,
         }));
         if (rows.length === 0) return resolve();
+        let farNodes = null;
+        let farHeight = 0;
+        let farCompacted = false;
+        const bodyCount = bodyNodes.length;
+        if (bodyCount > 40) {
+          let collapseTravel = 0;
+          for (const row of rows) collapseTravel += row.height;
+          const farThreshold = view.bottom + collapseTravel + 64;
+          const firstBodyRect = bodyNodes[0].getBoundingClientRect();
+          const lastBodyRect = bodyNodes[bodyCount - 1].getBoundingClientRect();
+          if (firstBodyRect.top <= lastBodyRect.top && lastBodyRect.top >= farThreshold) {
+            let lo = 0;
+            let hi = bodyCount - 1;
+            while (lo < hi) {
+              const mid = (lo + hi) >>> 1;
+              const rect = mid === 0 ? firstBodyRect : mid === bodyCount - 1 ? lastBodyRect : bodyNodes[mid].getBoundingClientRect();
+              if (rect.top < farThreshold) lo = mid + 1;
+              else hi = mid;
+            }
+            if (bodyCount - lo >= 16) {
+              const startRect = lo === 0 ? firstBodyRect : lo === bodyCount - 1 ? lastBodyRect : bodyNodes[lo].getBoundingClientRect();
+              farHeight = lastBodyRect.bottom - startRect.top;
+              if (farHeight > 0) {
+                farNodes = [];
+                for (let i = lo; i < bodyCount; i++) {
+                  const node = bodyNodes[i];
+                  farNodes.push({
+                    node,
+                    savedStyle: node.style.cssText,
+                    deleting: wanted.has(node.getAttribute('data-session-id')),
+                  });
+                }
+              }
+            }
+          }
+        }
         const pixels = width * height;
         const scale = Math.min(2, Math.max(1, Math.sqrt(4500000 / Math.max(1, pixels))));
         let canvas = null, renderer = null, engine = null;
         const overlayCss = 'position:fixed;left:' + canvasLeft + 'px;top:' + canvasTop + 'px;width:' + width + 'px;height:' + height + 'px;pointer-events:none;z-index:2147483000;display:block;opacity:0;';
         const attach = (node) => {
-          node.width = Math.max(1, Math.round(width * scale));
-          node.height = Math.max(1, Math.round(height * scale));
+          const tw = Math.max(1, Math.round(width * scale));
+          const th = Math.max(1, Math.round(height * scale));
+          if (node.width !== tw) node.width = tw;
+          if (node.height !== th) node.height = th;
           node.setAttribute('aria-hidden', 'true');
           node.style.cssText = overlayCss;
           document.body.appendChild(node);
@@ -1515,6 +1663,10 @@ window.__ModuleLoader__.load({
             row.node.style.cssText = row.savedStyle;
             for (const child of row.node.children) child.style.visibility = '';
           }
+          if (farCompacted && farNodes) {
+            farCompacted = false;
+            for (const entry of farNodes) entry.node.style.cssText = entry.savedStyle;
+          }
           if (reserve) reserve.style.cssText = reserveSavedStyle;
           if (reserveMessage) reserveMessage.style.cssText = reserveMessageSavedStyle;
         }
@@ -1541,14 +1693,27 @@ window.__ModuleLoader__.load({
           if (canvas.parentNode) canvas.remove();
           try { renderer.dispose(); } catch (error) {}
           if (restore) restoreRows();
-          else signal?.addEventListener('abort', onLateAbort, { once: true });
+          else {
+            if (farCompacted && farNodes) {
+              for (let i = 1; i < farNodes.length; i++) {
+                const entry = farNodes[i];
+                if (!entry.deleting) entry.node.style.cssText = entry.savedStyle;
+              }
+              const first = farNodes[0];
+              first.node.style.cssText = first.savedStyle;
+              if (first.deleting) first.node.style.display = 'none';
+            }
+            signal?.addEventListener('abort', onLateAbort, { once: true });
+          }
           resolve();
+          const safetyMs = ids.length > 200 ? Math.min(30000, ids.length * 15) : 3000;
           if (!restore) {
             safety = setTimeout(() => {
-              for (const row of rows) {
-                if (row.node.isConnected) { restoreRows(); break; }
+              if (rows.some((row) => row.node.isConnected)
+                || (farCompacted && farNodes && farNodes.some((entry) => entry.deleting && entry.node.isConnected))) {
+                restoreRows();
               }
-            }, 3000);
+            }, safetyMs);
           }
         }
 
@@ -1574,6 +1739,19 @@ window.__ModuleLoader__.load({
             for (const row of rows) {
               row.node.style.overflow = 'hidden';
               row.node.style.boxSizing = 'border-box';
+            }
+            if (farNodes && !farCompacted) {
+              farCompacted = true;
+              const proxyStyle = farNodes[0].node.style;
+              proxyStyle.boxSizing = 'border-box';
+              proxyStyle.overflow = 'hidden';
+              proxyStyle.visibility = 'hidden';
+              proxyStyle.pointerEvents = 'none';
+              proxyStyle.paddingTop = '0px';
+              proxyStyle.paddingBottom = '0px';
+              proxyStyle.borderTopWidth = '0px';
+              proxyStyle.height = farHeight.toFixed(3) + 'px';
+              for (let i = 1; i < farNodes.length; i++) farNodes[i].node.style.display = 'none';
             }
           }
           if (reserve && reserveHeight > 0) {
@@ -1793,24 +1971,21 @@ window.__ModuleLoader__.load({
       if (view.bottom <= view.top || view.right <= Math.max(view.left, bounds.right - 9)) return null;
       const wanted = new Set(ids);
       const nodes = Array.from(table.querySelectorAll('.sm-row-body'));
-      const rows = [];
-      nodes.forEach((node, order) => {
-        if (!wanted.has(node.dataset.sessionId)) return;
-        const rect = node.getBoundingClientRect();
-        if (rect.height <= 0 || rect.width <= 0) return;
+      const visible = visibleRowRange(nodes, Math.floor(view.top), Math.ceil(view.bottom));
+      const features = [];
+      for (const { node, rect } of visible) {
+        if (!wanted.has(node.dataset.sessionId)) continue;
+        if (rect.bottom <= view.top || rect.top >= view.bottom) continue;
         const style = styleFor(styleCache, node);
-        rows.push({ node, order, rect, width: rect.width, height: rect.height, background: starComposite(starColor(style.backgroundColor), appBackground) });
-      });
-      const features = rows
-        .filter((row) => row.rect.bottom > view.top && row.rect.top < view.bottom)
-        .slice(0, 6)
-        .map((row) => ({
-          node: row.node,
-          rect: { left: row.rect.left, top: row.rect.top, right: row.rect.right, bottom: row.rect.bottom, width: row.rect.width, height: row.rect.height },
-          background: row.background,
+        features.push({
+          node,
+          rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
+          background: starComposite(starColor(style.backgroundColor), appBackground),
           clip: null,
           done: false,
-        }));
+        });
+        if (features.length >= 6) break;
+      }
       if (!features.length) return null;
       return {
         table: table,
@@ -1901,26 +2076,24 @@ window.__ModuleLoader__.load({
       const isLight = appBackground[0] * 0.2126 + appBackground[1] * 0.7152 + appBackground[2] * 0.0722 > 145;
       const palette = isLight ? [100, 105, 114] : [148, 152, 163];
       const cssRadius = parseFloat(theme.borderBottomRightRadius) || 0;
-      const rows = nodes.flatMap((node, order) => {
-        if (!wanted.has(node.dataset.sessionId)) return [];
-        const rect = node.getBoundingClientRect();
+      const view = viewClip(table, Math.max(0, bounds.left), Math.max(bounds.top, 0), window.innerWidth, window.innerHeight);
+      if (view.bottom <= view.top || view.right <= Math.max(view.left, bounds.right - 9)) return Promise.resolve();
+      const visible = visibleRowRange(nodes, Math.floor(view.top), Math.ceil(view.bottom));
+      const features = [];
+      for (const { node, rect, index: order } of visible) {
+        if (!wanted.has(node.dataset.sessionId)) continue;
+        if (rect.bottom <= view.top || rect.top >= view.bottom) continue;
         const style = styleFor(styleCache, node);
-        if (rect.height <= 0 || rect.width <= 0) return [];
-        return [{
+        features.push({
           node, order, rect, startTop: rect.top, width: rect.width, height: rect.height, cutTop: rect.top,
           progress: 0, inline: node.style.cssText,
           paddingTop: parseFloat(style.paddingTop) || 0, paddingBottom: parseFloat(style.paddingBottom) || 0,
           borderTop: parseFloat(style.borderTopWidth) || 0, background: starComposite(starColor(style.backgroundColor), appBackground),
-        }];
-      });
-      if (!rows.length) return Promise.resolve();
-      const view = viewClip(table, Math.max(0, bounds.left), Math.max(bounds.top, 0), window.innerWidth, window.innerHeight);
-      if (view.bottom <= view.top || view.right <= Math.max(view.left, bounds.right - 9)) return Promise.resolve();
-      const features = rows.filter((row) => row.rect.bottom > view.top && row.rect.top < view.bottom).slice(0, 6);
+        });
+        if (features.length >= 6) break;
+      }
       if (!features.length) return Promise.resolve();
       const preparedClips = shredTakePreparation(table, ids);
-      const animatedSet = new Set(features);
-      const remainder = rows.filter((row) => !animatedSet.has(row));
       const rate = Math.min(1, 6500 / (SHRED.hold + SHRED.stride * (features.length - 1) + SHRED.feed + SHRED.linger + SHRED.close));
       features.forEach((row, i) => {
         row.at = (SHRED.hold + i * SHRED.stride) * rate;
@@ -1936,10 +2109,160 @@ window.__ModuleLoader__.load({
         if (!clip) clip = starCaptureRow(row.node, row.rect.left, row.rect.top, Math.ceil(row.width), Math.ceil(row.height), row.background, undefined, styleCache);
         row.chips = shredChips(row, clip, palette);
       });
+      const featureOrderSet = new Set(features.map((f) => f.order));
+      const rawRuns = [];
+      let totalSelectedCount = features.length;
+      for (let i = 0; i < nodes.length; i++) {
+        if (!wanted.has(nodes[i].dataset.sessionId)) continue;
+        if (featureOrderSet.has(i)) continue;
+        totalSelectedCount++;
+        const lastRun = rawRuns[rawRuns.length - 1];
+        if (lastRun && lastRun.end === i - 1) lastRun.end = i;
+        else rawRuns.push({ start: i, end: i });
+      }
+      let featuresTotalHeight = 0;
+      for (const f of features) featuresTotalHeight += f.height;
+      const bandTop = view.top - 64;
+      const bandBottom = view.bottom + featuresTotalHeight + 64;
+      const lastFeatureOrder = features[features.length - 1].order;
+      const remainderRuns = [];
+      let farTail = null;
+      let featureCursor = 0;
+      let selectedHeightSoFar = 0;
+      const nodeRect = (idx) => nodes[idx].getBoundingClientRect();
+      const pushRunSegment = (start, end, startRect, endRect, earlyCompact) => {
+        const segHeight = endRect.bottom - startRect.top;
+        if (segHeight <= 0) return 0;
+        const saved = [];
+        for (let i = start; i <= end; i++) saved.push(nodes[i].style.cssText);
+        remainderRuns.push({
+          start,
+          end,
+          height: segHeight,
+          earlyCompact: earlyCompact && end > start,
+          compacted: false,
+          collapsed: false,
+          proxy: nodes[start],
+          saved,
+        });
+        return segHeight;
+      };
+      const buildFarTail = (startIdx, startRect, runIdx, endRectOfRun) => {
+        const lastNodeRect = nodeRect(nodes.length - 1);
+        const farTotalHeight = lastNodeRect.bottom - startRect.top;
+        if (farTotalHeight <= 0) return null;
+        let farSelectedHeight = 0;
+        const allSelectedInTail = runIdx === rawRuns.length - 1 && rawRuns[runIdx].end === nodes.length - 1;
+        if (allSelectedInTail) {
+          farSelectedHeight = farTotalHeight;
+        } else {
+          farSelectedHeight += Math.max(0, endRectOfRun.bottom - startRect.top);
+          for (let j = runIdx + 1; j < rawRuns.length; j++) {
+            const seg = rawRuns[j];
+            const segStart = nodeRect(seg.start);
+            const segEnd = seg.end === seg.start ? segStart : (seg.end === nodes.length - 1 ? lastNodeRect : nodeRect(seg.end));
+            farSelectedHeight += Math.max(0, segEnd.bottom - segStart.top);
+          }
+        }
+        const tailNodes = [];
+        const tailSaved = [];
+        const tailDeleting = [];
+        for (let i = startIdx; i < nodes.length; i++) {
+          const node = nodes[i];
+          tailNodes.push(node);
+          tailSaved.push(node.style.cssText);
+          tailDeleting.push(wanted.has(node.dataset.sessionId));
+        }
+        const clampedSelected = Math.min(farTotalHeight, farSelectedHeight);
+        return {
+          start: startIdx,
+          proxy: nodes[startIdx],
+          nodes: tailNodes,
+          saved: tailSaved,
+          deleting: tailDeleting,
+          farTotalHeight,
+          farSelectedHeight: clampedSelected,
+          farUnselectedHeight: Math.max(0, farTotalHeight - clampedSelected),
+          compacted: false,
+        };
+      };
+      for (let r = 0; r < rawRuns.length; r++) {
+        const raw = rawRuns[r];
+        while (featureCursor < features.length && features[featureCursor].order < raw.start) {
+          selectedHeightSoFar += features[featureCursor].height;
+          featureCursor++;
+        }
+        const startRect = nodeRect(raw.start);
+        if (startRect.width <= 0 || startRect.height <= 0) continue;
+        const endRect = raw.end === raw.start ? startRect : nodeRect(raw.end);
+        if (raw.start > lastFeatureOrder && startRect.top - selectedHeightSoFar >= view.bottom + 64 && nodes.length - raw.start >= 16) {
+          farTail = buildFarTail(raw.start, startRect, r, endRect);
+          if (farTail) break;
+        }
+        if (endRect.bottom <= bandTop || startRect.top >= bandBottom) {
+          selectedHeightSoFar += pushRunSegment(raw.start, raw.end, startRect, endRect, true);
+          continue;
+        }
+        if (startRect.top >= bandTop && endRect.bottom <= bandBottom) {
+          selectedHeightSoFar += pushRunSegment(raw.start, raw.end, startRect, endRect, false);
+          continue;
+        }
+        let curStart = raw.start;
+        let curStartRect = startRect;
+        if (curStartRect.top < bandTop) {
+          let lo = curStart;
+          let hi = raw.end;
+          while (lo < hi) {
+            const mid = (lo + hi + 1) >>> 1;
+            if (nodeRect(mid).bottom <= bandTop) lo = mid;
+            else hi = mid - 1;
+          }
+          const aboveEndRect = nodeRect(lo);
+          if (aboveEndRect.bottom <= bandTop) {
+            selectedHeightSoFar += pushRunSegment(curStart, lo, curStartRect, aboveEndRect, true);
+            curStart = lo + 1;
+            if (curStart <= raw.end) curStartRect = nodeRect(curStart);
+          }
+        }
+        if (curStart <= raw.end) {
+          if (endRect.bottom > bandBottom) {
+            let lo = curStart;
+            let hi = raw.end;
+            while (lo < hi) {
+              const mid = (lo + hi) >>> 1;
+              if (nodeRect(mid).top >= bandBottom) hi = mid;
+              else lo = mid + 1;
+            }
+            const belowStartRect = nodeRect(lo);
+            if (belowStartRect.top >= bandBottom) {
+              if (lo > curStart) {
+                selectedHeightSoFar += pushRunSegment(curStart, lo - 1, curStartRect, nodeRect(lo - 1), false);
+              }
+              if (lo > lastFeatureOrder && belowStartRect.top - selectedHeightSoFar >= view.bottom + 64 && nodes.length - lo >= 16) {
+                farTail = buildFarTail(lo, belowStartRect, r, endRect);
+                if (farTail) break;
+              }
+              selectedHeightSoFar += pushRunSegment(lo, raw.end, belowStartRect, endRect, true);
+            } else {
+              selectedHeightSoFar += pushRunSegment(curStart, raw.end, curStartRect, endRect, false);
+            }
+          } else {
+            selectedHeightSoFar += pushRunSegment(curStart, raw.end, curStartRect, endRect, false);
+          }
+        }
+      }
+      let totalRemainderHeight = farTail ? farTail.farSelectedHeight : 0;
+      const remainderBeforeFeature = new Float64Array(features.length);
+      for (const run of remainderRuns) {
+        totalRemainderHeight += run.height;
+        for (let k = 0; k < features.length; k++) {
+          if (run.end < features[k].order) remainderBeforeFeature[k] += run.height;
+        }
+      }
       const last = features[features.length - 1];
       const lastFeedEnd = last.at + SHRED.feed * rate;
       const end = lastFeedEnd + (SHRED.linger + SHRED.close) * rate;
-      const reserve = rows.length === nodes.length ? table.querySelector('.sm-exit-reserve') : null;
+      const reserve = totalSelectedCount === nodes.length ? table.querySelector('.sm-exit-reserve') : null;
       const message = reserve?.firstElementChild;
       const reserveInline = reserve?.style.cssText;
       const messageInline = message?.style.cssText;
@@ -1962,6 +2285,38 @@ window.__ModuleLoader__.load({
       g.setTransform(pixelRatio, 0, 0, pixelRatio, -left * pixelRatio, -top * pixelRatio);
       document.body.appendChild(overlay);
 
+      const applyRunCompaction = (run) => {
+        const style = run.proxy.style;
+        style.boxSizing = 'border-box';
+        style.overflow = 'hidden';
+        style.minHeight = '0';
+        style.visibility = 'hidden';
+        style.pointerEvents = 'none';
+        style.paddingTop = '0px';
+        style.paddingBottom = '0px';
+        style.borderTopWidth = '0px';
+        style.height = run.height.toFixed(3) + 'px';
+        for (let i = run.start + 1; i <= run.end; i++) nodes[i].style.display = 'none';
+        run.compacted = true;
+      };
+      for (const run of remainderRuns) {
+        if (run.earlyCompact) applyRunCompaction(run);
+      }
+      if (farTail) {
+        const style = farTail.proxy.style;
+        style.boxSizing = 'border-box';
+        style.overflow = 'hidden';
+        style.minHeight = '0';
+        style.visibility = 'hidden';
+        style.pointerEvents = 'none';
+        style.paddingTop = '0px';
+        style.paddingBottom = '0px';
+        style.borderTopWidth = '0px';
+        style.height = farTail.farTotalHeight.toFixed(3) + 'px';
+        for (let i = 1; i < farTail.nodes.length; i++) farTail.nodes[i].style.display = 'none';
+        farTail.compacted = true;
+      }
+
       return new Promise((resolve) => {
         let raf, timer, previous, safety, resizeObserver, contentObserver;
         let elapsed = 0, done = false;
@@ -1969,7 +2324,17 @@ window.__ModuleLoader__.load({
         const visibility = () => { if (document.hidden) abort(); };
         function abort() { finish(true); }
         function restore() {
-          for (const row of rows) row.node.style.cssText = row.inline;
+          for (const row of features) row.node.style.cssText = row.inline;
+          for (const run of remainderRuns) {
+            if (!run.compacted && !run.collapsed) continue;
+            for (let i = run.start; i <= run.end; i++) nodes[i].style.cssText = run.saved[i - run.start];
+            run.compacted = false;
+            run.collapsed = false;
+          }
+          if (farTail && farTail.compacted) {
+            for (let i = 0; i < farTail.nodes.length; i++) farTail.nodes[i].style.cssText = farTail.saved[i];
+            farTail.compacted = false;
+          }
           if (reserve) reserve.style.cssText = reserveInline;
           if (message) message.style.cssText = messageInline;
         }
@@ -1992,19 +2357,27 @@ window.__ModuleLoader__.load({
           window.removeEventListener('scroll', abort, true);
           overlay.remove();
           if (aborted) restore();
-          else signal?.addEventListener('abort', lateAbort, { once: true });
+          else {
+            if (farTail && farTail.compacted) {
+              for (let i = 1; i < farTail.nodes.length; i++) {
+                if (!farTail.deleting[i]) farTail.nodes[i].style.cssText = farTail.saved[i];
+              }
+              farTail.nodes[0].style.cssText = farTail.saved[0];
+              if (farTail.deleting[0]) farTail.nodes[0].style.display = 'none';
+            }
+            signal?.addEventListener('abort', lateAbort, { once: true });
+          }
           resolve();
-          if (!aborted) safety = setTimeout(() => { if (rows.some((row) => row.node.isConnected)) restore(); }, 3000);
+          const safetyMs = ids.length > 200 ? Math.min(30000, ids.length * 15) : 3000;
+          if (!aborted) safety = setTimeout(() => {
+            if (features.some((row) => row.node.isConnected)
+              || remainderRuns.some((run) => (run.compacted || run.collapsed) && nodes[run.start].isConnected)
+              || (farTail && farTail.compacted && farTail.nodes.some((n, idx) => farTail.deleting[idx] && n.isConnected))) {
+              restore();
+            }
+          }, safetyMs);
         }
 
-        const orderPositions = new Int32Array(rows.length ? rows[rows.length - 1].order + 1 : 1);
-        for (let i = 0; i < rows.length; i++) orderPositions[rows[i].order] = i;
-        const prefixHeight = new Float64Array(rows.length + 1);
-        const updatePrefixHeights = () => {
-          prefixHeight[0] = 0;
-          for (let i = 0; i < rows.length; i++) prefixHeight[i + 1] = prefixHeight[i] + rows[i].height * rows[i].progress;
-        };
-        const collapseBefore = (order) => prefixHeight[orderPositions[order]];
         function collapse(row, progress) {
           const prevProgress = row.progress;
           if (progress === prevProgress) return;
@@ -2024,6 +2397,12 @@ window.__ModuleLoader__.load({
           style.borderTopWidth = (row.borderTop * keep).toFixed(3) + 'px';
         }
 
+        const collapseBeforeFeature = (k, together) => {
+          let sum = remainderBeforeFeature[k] * together;
+          for (let j = 0; j < k; j++) sum += features[j].height * features[j].progress;
+          return sum;
+        };
+
         function draw(time) {
           for (const row of features) {
             if (time < row.at) continue;
@@ -2036,12 +2415,21 @@ window.__ModuleLoader__.load({
             }
             if (progress > 0) collapse(row, progress);
           }
-          if (time >= last.collapseAt) {
-            const together = starSmoothstep(last.collapseAt, last.collapseAt + SHRED.settle * rate, time);
-            for (const row of remainder) collapse(row, together);
+          const together = time >= last.collapseAt ? starSmoothstep(last.collapseAt, last.collapseAt + SHRED.settle * rate, time) : 0;
+          if (together > 0) {
+            for (const run of remainderRuns) {
+              if (!run.collapsed) {
+                if (!run.compacted) applyRunCompaction(run);
+                run.collapsed = true;
+              }
+              run.proxy.style.height = (run.height * (1 - together)).toFixed(3) + 'px';
+            }
+            if (farTail && farTail.compacted) {
+              farTail.proxy.style.height = (farTail.farUnselectedHeight + farTail.farSelectedHeight * (1 - together)).toFixed(3) + 'px';
+            }
           }
-          updatePrefixHeights();
-          const removedHeight = prefixHeight[rows.length];
+          let removedHeight = totalRemainderHeight * together;
+          for (let j = 0; j < features.length; j++) removedHeight += features[j].height * features[j].progress;
           const emptyProgress = Math.min(1, removedHeight / bodyHeight);
           const addedHeight = reserveHeight * emptyProgress;
           if (reserve && message) {
@@ -2053,8 +2441,8 @@ window.__ModuleLoader__.load({
           while (rowIndex + 1 < features.length && time >= features[rowIndex + 1].at) rowIndex++;
           const row = features[rowIndex];
           const next = features[rowIndex + 1];
-          const rowY = row.startTop - collapseBefore(row.order) + row.height / 2;
-          const nextY = next ? next.startTop - collapseBefore(next.order) + next.height / 2 : rowY;
+          const rowY = row.startTop - collapseBeforeFeature(rowIndex, together) + row.height / 2;
+          const nextY = next ? next.startTop - collapseBeforeFeature(rowIndex + 1, together) + next.height / 2 : rowY;
           const moveAt = row.at + (SHRED.feed + SHRED.moveFrom) * rate;
           const travelling = next ? starSmoothstep(moveAt, moveAt + SHRED.move * rate, time) : 0;
           const center = rowY + (nextY - rowY) * travelling;
@@ -2068,9 +2456,10 @@ window.__ModuleLoader__.load({
           g.beginPath();
           g.rect(bounds.right, top, width, height);
           g.clip();
-          for (const fed of features) {
+          for (let fi = 0; fi < features.length; fi++) {
+            const fed = features[fi];
             if (time < fed.at) break;
-            if (fed.cutTop === fed.startTop && fed.order !== features[0].order) fed.cutTop = fed.startTop - collapseBefore(fed.order);
+            if (fed.cutTop === fed.startTop && fi !== 0) fed.cutTop = fed.startTop - collapseBeforeFeature(fi, together);
             paintShredChips(g, fed, time - fed.at, bounds.right, rate);
           }
           g.restore();
@@ -2086,7 +2475,7 @@ window.__ModuleLoader__.load({
 
         function frame(now) {
           if (done) return;
-          if (signal?.aborted || !table.isConnected || rows.some((row) => !row.node.isConnected)) return abort();
+          if (signal?.aborted || !table.isConnected || features.some((row) => !row.node.isConnected)) return abort();
           if (previous !== undefined) elapsed += Math.min(64, Math.max(0, now - previous));
           previous = now;
           try { draw(Math.min(end, elapsed)); } catch { return abort(); }
@@ -2581,7 +2970,7 @@ window.__ModuleLoader__.load({
             if (motion === 'stardust') starPrepareStardust(table, ids);
             else shredPrepareShred(table, ids);
           } catch (error) {}
-        }, MODAL_EXIT_MS + 20);
+        }, 60);
         return () => {
           clearTimeout(timer);
           if (starPrepared && starPrepared.table === table && starPrepared.key === key) starCancelPrepared();
@@ -2626,7 +3015,29 @@ window.__ModuleLoader__.load({
           let exitController = null;
           let exitPromise = null;
           let exitIds = [];
+          let gateId = null;
+          let gateReleased = false;
+          const releaseGate = () => {
+            if (!gateId || gateReleased) return;
+            gateReleased = true;
+            const token = gateId;
+            gateId = null;
+            fetch(apiUrl('/session-manager/delete'), {
+              method: 'POST',
+              cache: 'no-store',
+              headers: { 'x-session-manager-gate-release': token },
+              keepalive: true,
+            }).catch(() => {});
+          };
           try {
+            if (route === 'delete' && ids.length > 4 && aliveRef.current && tableRef.current
+              && typeof document !== 'undefined' && !document.hidden && !prefersReducedMotion()) {
+              const gateMotion = deleteMotionPreference.getSnapshot().value;
+              if (gateMotion === 'stardust' || gateMotion === 'shred') {
+                gateId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+                pendingDeleteGate = { id: gateId, waitMs: gateMotion === 'shred' ? 7000 : 1500 };
+              }
+            }
             const request = postJson(`/session-manager/${route}`, { ids });
             if (route === 'delete' && aliveRef.current) {
               const table = tableRef.current;
@@ -2652,20 +3063,26 @@ window.__ModuleLoader__.load({
                 if (exit) {
                   exitPromise = exit
                     .catch((error) => { console.warn('dsh-archive-sessions: exit animation skipped', error); })
-                    .finally(() => { if (exitRef.current === controller) exitRef.current = null; });
-                } else if (exitRef.current === controller) {
-                  exitRef.current = null;
+                    .finally(() => {
+                      releaseGate();
+                      if (exitRef.current === controller) exitRef.current = null;
+                    });
+                } else {
+                  releaseGate();
+                  if (exitRef.current === controller) exitRef.current = null;
                 }
+              } else {
+                releaseGate();
               }
             }
             const body = await request;
             const resultNotice = buildResultNotice(t, body);
             const removed = resultNotice.removed;
+            if (exitController && exitIds.some((id) => !removed.has(id))) exitController.abort();
+            if (exitPromise) await exitPromise;
             if (route === 'delete' && removed.size > 0) {
               for (const id of removed) forgetRemovedSession(id);
             }
-            if (exitController && exitIds.some((id) => !removed.has(id))) exitController.abort();
-            if (exitPromise) await exitPromise;
             if (!aliveRef.current) return;
             if (route === 'delete' && removed.size > 0) {
               setItems((prev) => prev.filter((item) => !removed.has(item.id)));
@@ -2678,10 +3095,14 @@ window.__ModuleLoader__.load({
             }
             feedback.show(resultNotice.tone, resultNotice.text, resultNotice.detail, 'page');
           } catch (error) {
+            pendingDeleteGate = null;
+            releaseGate();
             if (exitController) exitController.abort();
             if (exitPromise) await exitPromise;
             feedback.show('error', `${t('loadFailed')}${String(error?.message ?? error)}`, '', 'page');
           } finally {
+            pendingDeleteGate = null;
+            releaseGate();
             const pageRefresh = refresh({ silent: true });
             if (route === 'delete') {
               try {

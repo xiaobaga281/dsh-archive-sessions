@@ -52,20 +52,30 @@ function createRemovedPacer(ctx) {
   const pump = () => {
     timer = null;
     if (queue.length === 0) return;
-    for (const id of queue.splice(0, 12)) emitOne(id);
+    for (const id of queue.splice(0, 8)) emitOne(id);
     if (queue.length > 0) {
-      timer = setTimeout(pump, 40);
+      timer = setTimeout(pump, 50);
       timer.unref?.();
     }
   };
   return {
-    emitBatch(ids) {
+    emitBatch(ids, options = {}) {
       const list = Array.isArray(ids) ? ids : [];
+      if (list.length === 0) return;
+      const deferMs = typeof options.deferMs === 'number' && options.deferMs > 0 ? options.deferMs : 0;
+      if (deferMs > 0 && list.length > 4) {
+        queue.push(...list);
+        if (!timer) {
+          timer = setTimeout(pump, deferMs);
+          timer.unref?.();
+        }
+        return;
+      }
       for (let i = 0; i < list.length && i < 4; i++) emitOne(list[i]);
       if (list.length > 4) {
         queue.push(...list.slice(4));
         if (!timer) {
-          timer = setTimeout(pump, 40);
+          timer = setTimeout(pump, 50);
           timer.unref?.();
         }
       }
@@ -222,15 +232,109 @@ async function routeDeleteMotion(ctx, config, request) {
   return { payload: { ok: true, motion: body.motion } };
 }
 
+const MAX_EXIT_GATE_MS = 8000;
+const RELEASED_GATE_TTL_MS = 15000;
+
+function validGateToken(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 128;
+}
+
 function mountRoutes(ctx, config, options = {}) {
+  const exitGates = new Map();
+  const releasedGates = new Map();
+  let disposed = false;
+
+  function releaseExitGate(token) {
+    if (disposed || !validGateToken(token)) return;
+    const entry = exitGates.get(token);
+    if (entry) {
+      clearTimeout(entry.timer);
+      exitGates.delete(token);
+      entry.resolve();
+      return;
+    }
+    if (!releasedGates.has(token)) {
+      const timer = setTimeout(() => { releasedGates.delete(token); }, RELEASED_GATE_TTL_MS);
+      timer.unref?.();
+      releasedGates.set(token, timer);
+    }
+  }
+
+  function createExitGate(token, waitMs) {
+    if (disposed || !validGateToken(token)) return null;
+    const bounded = Number.isFinite(waitMs) ? Math.max(0, Math.min(MAX_EXIT_GATE_MS, waitMs)) : 0;
+    let waiting = false;
+    let done = false;
+    return {
+      wait() {
+        if (disposed || done) return Promise.resolve();
+        const early = releasedGates.get(token);
+        if (early !== undefined) {
+          clearTimeout(early);
+          releasedGates.delete(token);
+          done = true;
+          return Promise.resolve();
+        }
+        if (bounded <= 0) {
+          done = true;
+          return Promise.resolve();
+        }
+        waiting = true;
+        return new Promise((resolve) => {
+          const finish = () => {
+            if (done) return;
+            done = true;
+            waiting = false;
+            clearTimeout(timer);
+            if (exitGates.get(token)?.resolve === finish) exitGates.delete(token);
+            resolve();
+          };
+          const timer = setTimeout(finish, bounded);
+          timer.unref?.();
+          exitGates.set(token, { resolve: finish, timer });
+        });
+      },
+      cancel() {
+        if (done) return;
+        done = true;
+        const early = releasedGates.get(token);
+        if (early !== undefined) {
+          clearTimeout(early);
+          releasedGates.delete(token);
+        }
+        if (waiting) {
+          const entry = exitGates.get(token);
+          if (entry) {
+            clearTimeout(entry.timer);
+            exitGates.delete(token);
+            entry.resolve();
+          }
+        }
+      },
+    };
+  }
+
   const endpoints = [
     { method: 'GET', path: '/session-manager/list', run: () => handleList(ctx, config) },
     { method: ['GET', 'POST'], path: '/session-manager/delete-animation', raw: (request) => routeDeleteMotion(ctx, config, request) },
     { method: 'POST', path: '/session-manager/restore', run: (ids) => handleRestore(ctx, config, ids) },
-    { method: 'POST', path: '/session-manager/delete', run: async (ids) => {
-      const result = await handleDelete(ctx, config, ids);
-      if (Array.isArray(result?.results) && result.results.some((entry) => entry?.pending)) options.onPendingDeletes?.();
-      return result;
+    { method: 'POST', path: '/session-manager/delete', raw: async (request) => {
+      const releaseToken = request.headers?.['x-session-manager-gate-release'];
+      if (typeof releaseToken === 'string' && releaseToken.length > 0) {
+        releaseExitGate(releaseToken);
+        return { payload: { ok: true, released: true } };
+      }
+      const ids = await readIds(request);
+      const gateToken = request.headers?.['x-session-manager-exit-gate'];
+      const waitHeader = Number(request.headers?.['x-session-manager-exit-wait']);
+      const exitGate = createExitGate(gateToken, waitHeader);
+      try {
+        const result = await handleDelete(ctx, config, ids, { exitGate });
+        if (Array.isArray(result?.results) && result.results.some((entry) => entry?.pending)) options.onPendingDeletes?.();
+        return { payload: result };
+      } finally {
+        exitGate?.cancel();
+      }
     } },
   ];
   const disposers = endpoints.map(({ method, path: routePath, run, raw }) =>
@@ -263,6 +367,14 @@ function mountRoutes(ctx, config, options = {}) {
     }),
   );
   return () => {
+    disposed = true;
+    for (const entry of [...exitGates.values()]) {
+      clearTimeout(entry.timer);
+      entry.resolve();
+    }
+    exitGates.clear();
+    for (const timer of releasedGates.values()) clearTimeout(timer);
+    releasedGates.clear();
     for (const dispose of disposers) {
       try { dispose(); } catch {}
     }
@@ -520,12 +632,13 @@ async function readArchivedState(ctx, config) {
   return { archived, pinned };
 }
 
-async function handleDelete(ctx, config, ids) {
+async function handleDelete(ctx, config, ids, options = {}) {
   const tombstones = tombstonePath(ctx, config);
-  return serializeDeleteWork(tombstones, () => performDelete(ctx, config, ids));
+  return serializeDeleteWork(tombstones, () => performDelete(ctx, config, ids, options));
 }
 
-async function performDelete(ctx, config, ids) {
+async function performDelete(ctx, config, ids, options = {}) {
+  const exitGate = options?.exitGate ?? null;
   const sessionsRoot = persistenceSessionsRoot(ctx, config);
   const tombstones = tombstonePath(ctx, config);
   const { archived, pinned } = await readArchivedState(ctx, config);
@@ -541,12 +654,14 @@ async function performDelete(ctx, config, ids) {
       candidateIds.push(slot.id);
     }
   }
+  const hasEarlyFailure = slots.some((slot) => slot.result !== null);
 
   let freedBytes = 0;
   const itemResults = new Map();
   const toRemove = [];
   const rollbackCreated = [];
   let stillQueued = new Set();
+  let shouldGate = false;
 
   if (candidateIds.length > 0) {
     const wanted = new Set(candidateIds);
@@ -558,16 +673,18 @@ async function performDelete(ctx, config, ids) {
       ),
     ]);
     if (!preAdd.ok) {
+      exitGate?.cancel();
       const reason = preAdd.error?.code === 'delete-state-unreadable' ? preAdd.error.code : 'delete-state-write-failed';
       for (const id of candidateIds) itemResults.set(id, { result: { id, ok: false, reason }, warnings: [] });
     } else {
       const addedSet = new Set(preAdd.value.added);
+      const phase1Entries = [];
+      let hasPhase1Failure = false;
       let cursor = 0;
       const workers = Array.from({ length: Math.min(6, candidateIds.length) }, async () => {
         while (cursor < candidateIds.length) {
           const id = candidateIds[cursor++];
           const entryWarnings = [];
-          let result = { id, ok: true };
           try {
             if (sessionIsBusy(ctx, id)) {
               if (addedSet.has(id)) rollbackCreated.push(id);
@@ -597,23 +714,45 @@ async function performDelete(ctx, config, ids) {
               }
               freedBytes += bytes;
             }
-            await Promise.all([
-              pinned.has(id) ? bestEffort(id, 'unpin', entryWarnings, () => ctx.workspaceRegistry.unpinSession?.(id)) : Promise.resolve(),
-              bestEffort(id, 'membership', entryWarnings, () => dropWorkspaceMembership(ctx, id)),
-              bestEffort(id, 'projection-cache', entryWarnings, () => fs.rm(projectionCachePath(ctx, config, id), { force: true })),
-            ]);
-            if (resident) throw fail('delete-queued');
-            if (entryWarnings.length === 0) {
-              if (archived.has(id)) await bestEffort(id, 'archive-entry', entryWarnings, () => dropArchiveEntry(ctx, id));
-              if (entryWarnings.length === 0) toRemove.push(id);
-            }
+            await bestEffort(id, 'projection-cache', entryWarnings, () => fs.rm(projectionCachePath(ctx, config, id), { force: true }));
+            phase1Entries.push({ id, resident, entryWarnings });
           } catch (error) {
-            result = { id, ok: false, reason: error?.code ?? errorMessage(error) };
+            if (error?.code !== 'delete-queued') hasPhase1Failure = true;
+            itemResults.set(id, { result: { id, ok: false, reason: error?.code ?? errorMessage(error) }, warnings: entryWarnings });
           }
-          itemResults.set(id, { result, warnings: entryWarnings });
         }
       });
       await Promise.all(workers);
+
+      shouldGate = Boolean(exitGate) && candidateIds.length > 4 && !hasEarlyFailure && !hasPhase1Failure && phase1Entries.length > 0;
+      if (shouldGate) await exitGate.wait();
+      else exitGate?.cancel();
+
+      if (phase1Entries.length > 0) {
+        const membershipIndex = buildWorkspaceMembershipIndex(ctx);
+        let phase2Cursor = 0;
+        const phase2Workers = Array.from({ length: Math.min(6, phase1Entries.length) }, async () => {
+          while (phase2Cursor < phase1Entries.length) {
+            const { id, resident, entryWarnings } = phase1Entries[phase2Cursor++];
+            let result = { id, ok: true };
+            try {
+              await Promise.all([
+                pinned.has(id) ? bestEffort(id, 'unpin', entryWarnings, () => ctx.workspaceRegistry.unpinSession?.(id)) : Promise.resolve(),
+                bestEffort(id, 'membership', entryWarnings, () => dropWorkspaceMembership(ctx, id, membershipIndex)),
+              ]);
+              if (resident) throw fail('delete-queued');
+              if (entryWarnings.length === 0) {
+                if (archived.has(id)) await bestEffort(id, 'archive-entry', entryWarnings, () => dropArchiveEntry(ctx, id));
+                if (entryWarnings.length === 0) toRemove.push(id);
+              }
+            } catch (error) {
+              result = { id, ok: false, reason: error?.code ?? errorMessage(error) };
+            }
+            itemResults.set(id, { result, warnings: entryWarnings });
+          }
+        });
+        await Promise.all(phase2Workers);
+      }
     }
 
     const removeIds = [...new Set([...toRemove, ...rollbackCreated])];
@@ -622,6 +761,8 @@ async function performDelete(ctx, config, ids) {
     for (const id of rollbackCreated) {
       if (!stillQueued.has(id)) knownDeletedFor(tombstones).delete(id);
     }
+  } else {
+    exitGate?.cancel();
   }
 
   const orderedResults = [];
@@ -638,7 +779,7 @@ async function performDelete(ctx, config, ids) {
     if (!entry.ok && !stillQueued.has(entry.id)) continue;
     emitList.push(entry.id);
   }
-  removedPacerFor(ctx).emitBatch(emitList);
+  removedPacerFor(ctx).emitBatch(emitList, { deferMs: shouldGate && emitList.length > 4 ? 220 : 0 });
   return {
     ok: mapped.every((entry) => entry.ok),
     freedBytes,
@@ -681,19 +822,64 @@ function workspaceTracksSession(workspace, id) {
   return true;
 }
 
-async function dropWorkspaceMembership(ctx, id) {
+function buildWorkspaceMembershipIndex(ctx) {
   const registry = ctx.workspaceRegistry;
+  if (!registry || typeof registry.list !== 'function') return null;
+  let hasDetach = false;
+  const bySession = new Map();
+  const alwaysCheck = [];
+  for (const workspace of registry.list()) {
+    if (!workspace || typeof workspace.detachSession !== 'function') continue;
+    hasDetach = true;
+    let ids;
+    try {
+      const raw = workspace?.record?.sessionIds;
+      ids = Array.isArray(raw) ? raw : (Array.isArray(workspace?.sessionIds) ? workspace.sessionIds : null);
+    } catch {
+      ids = null;
+    }
+    if (ids === null) {
+      alwaysCheck.push(workspace);
+      continue;
+    }
+    for (const sessionId of ids) {
+      let list = bySession.get(sessionId);
+      if (!list) { list = []; bySession.set(sessionId, list); }
+      if (list[list.length - 1] !== workspace) list.push(workspace);
+    }
+  }
+  return hasDetach ? { bySession, alwaysCheck } : null;
+}
+
+async function dropWorkspaceMembership(ctx, id, membershipIndex) {
   let touched = 0;
-  if (registry && typeof registry.list === 'function') {
-    let hasDetach = false;
-    for (const workspace of registry.list()) {
-      if (!workspace || typeof workspace.detachSession !== 'function') continue;
-      hasDetach = true;
-      if (!workspaceTracksSession(workspace, id)) continue;
+  if (membershipIndex) {
+    const matches = membershipIndex.bySession.get(id);
+    if (matches) {
+      for (const workspace of matches) {
+        await workspace.detachSession(id);
+        touched += 1;
+      }
+    }
+    for (const workspace of membershipIndex.alwaysCheck) {
       await workspace.detachSession(id);
       touched += 1;
     }
-    if (hasDetach) return touched;
+    return touched;
+  }
+  if (membershipIndex === undefined) {
+    const registry = ctx.workspaceRegistry;
+    if (registry && typeof registry.list === 'function') {
+      let hasDetach = false;
+      for (const workspace of registry.list()) {
+        if (!workspace || typeof workspace.detachSession !== 'function') continue;
+        hasDetach = true;
+        if (!workspaceTracksSession(workspace, id)) continue;
+        await workspace.detachSession(id);
+        touched += 1;
+      }
+      if (hasDetach) return touched;
+    }
   }
   const domain = ctx.get?.('storageDomain')?.get?.('workspace');
   const table = domain?.table?.('workspaces');
