@@ -58,22 +58,26 @@ test('plugin detail chooses animation; management renders in one settings regist
   assert.equal(row[0].render({ view: 'summary' }), null);
 });
 
-test('animation preference defaults to Stardust, updates only on a confirmed valid save', async () => {
+test('animation preference defaults to None, updates only on a confirmed valid save', async () => {
   const { api, replies, calls } = await sandbox();
   const pref = api.createDeleteMotionPreference();
-  assert.equal(pref.getSnapshot().value, 'stardust');
+  assert.equal(pref.getSnapshot().value, 'none');
   replies.push({ ok: true, motion: 'unknown' });
   await pref.load();
-  assert.equal(pref.getSnapshot().value, 'stardust');
+  assert.equal(pref.getSnapshot().value, 'none');
   await pref.set('unvalidated');
   assert.equal(calls.length, 1);
   replies.push({ ok: false });
   await pref.set('shred');
-  assert.equal(pref.getSnapshot().value, 'stardust');
+  assert.equal(pref.getSnapshot().value, 'none');
   assert.equal(pref.getSnapshot().status, 'save-error');
   replies.push({ ok: true, motion: 'shred' });
   await pref.set('shred');
   assert.equal(pref.getSnapshot().value, 'shred');
+  assert.equal(pref.getSnapshot().status, 'ready');
+  replies.push({ ok: true, motion: 'stardust' });
+  await pref.set('stardust');
+  assert.equal(pref.getSnapshot().value, 'stardust');
   assert.equal(pref.getSnapshot().status, 'ready');
   replies.push({ ok: true, motion: 'none' });
   await pref.set('none');

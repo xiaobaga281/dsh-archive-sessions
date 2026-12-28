@@ -818,7 +818,7 @@ test('the animation preference is owner-only, validated, and persisted independe
   const fx = await fixture();
   const route = fx.routes.get('/session-manager/delete-animation');
   const file = path.join(fx.storageRoot, 'session-manager', 'delete-animation.json');
-  assert.deepEqual((await invoke(route, owner)).body, { ok: true, motion: 'stardust' });
+  assert.deepEqual((await invoke(route, owner)).body, { ok: true, motion: 'none' });
   await assert.rejects(fs.stat(file), { code: 'ENOENT' });
   assert.equal((await invoke(route, { principal: { kind: 'api' } }, 'POST', { motion: 'shred' })).status, 403);
   assert.equal((await invoke(route, owner, 'PUT', { motion: 'shred' })).status, 405);
@@ -834,7 +834,7 @@ test('the animation preference is owner-only, validated, and persisted independe
   assert.equal((await invoke(route, owner, 'POST', { motion: 'stardust' })).status, 200);
   assert.deepEqual((await invoke(route, owner)).body, { ok: true, motion: 'stardust' });
   await fs.writeFile(file, '[broken preference');
-  assert.deepEqual((await invoke(route, owner)).body, { ok: true, motion: 'stardust' });
+  assert.deepEqual((await invoke(route, owner)).body, { ok: true, motion: 'none' });
   assert.deepEqual(fx.calls.detach, []);
   assert.deepEqual(fx.calls.unarchive, []);
 });

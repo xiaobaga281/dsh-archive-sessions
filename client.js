@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
 
     function createDeleteMotionPreference() {
       const listeners = new Set();
-      let current = { value: 'stardust', status: 'loading' };
+      let current = { value: 'none', status: 'loading' };
       let sequence = 0;
 
       function publish(next) {
@@ -32,7 +32,7 @@ window.__ModuleLoader__.load({
           try {
             const result = await getJson(DELETE_MOTION_URL);
             if (request !== sequence) return;
-            publish({ value: DELETE_MOTIONS.includes(result.motion) ? result.motion : 'stardust', status: 'ready' });
+            publish({ value: DELETE_MOTIONS.includes(result.motion) ? result.motion : 'none', status: 'ready' });
           } catch {
             if (request !== sequence) return;
             publish({ value: current.value, status: 'load-error' });
@@ -270,6 +270,8 @@ window.__ModuleLoader__.load({
 .sm-modal-root[data-state='closing'] { pointer-events: none; }
 .sm-modal-root[data-state='closing'] .sm-modal-mask::after,
 .sm-modal-root[data-state='closing'] .sm-modal { animation-name: sm-modal-exit; animation-fill-mode: forwards; }
+.sm-modal-root[data-state='closing'] .sm-modal-mask::after,
+.sm-modal-root[data-state='closing'] .sm-modal { will-change: opacity; }
 @keyframes sm-modal-exit { from { opacity: 1 } to { opacity: 0 } }
 @media (prefers-reduced-motion: reduce) { .sm-modal, .sm-modal-mask::after { animation: none; } }
 .sm-table { border: 0.5px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l4)); border-radius: var(--dsw-radius-xl) !important; background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2)); overflow: hidden; animation: sm-table-in .16s ease-out; }
@@ -460,6 +462,11 @@ window.__ModuleLoader__.load({
     function starSmoothstep(edge0, edge1, value) {
       const t = starClamp01((value - edge0) / (edge1 - edge0));
       return t * t * (3 - 2 * t);
+    }
+
+    function starEaseInOutCubic(value) {
+      const t = starClamp01(value);
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     }
 
     function starRng(seed) {
@@ -1291,6 +1298,201 @@ window.__ModuleLoader__.load({
       return view;
     }
 
+    function findScrollContainer(table) {
+      for (let node = table.parentElement; node && node !== document.body; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (!CLIP_OVERFLOW.test(style.overflowY)) continue;
+        if (typeof node.scrollTop === 'number' && typeof node.scrollHeight === 'number'
+          && typeof node.clientHeight === 'number' && node.scrollHeight > node.clientHeight + 1) {
+          return node;
+        }
+      }
+      return null;
+    }
+
+    function initCollapsedProxy(proxy) {
+      const style = proxy.style;
+      style.boxSizing = 'border-box';
+      style.overflow = 'hidden';
+      style.minHeight = '0';
+      style.visibility = 'hidden';
+      style.pointerEvents = 'none';
+      style.paddingTop = '0px';
+      style.paddingBottom = '0px';
+      style.borderTopWidth = '0px';
+    }
+
+    function classifyExitRows(bodyNodes, wanted, animatedSet, animatedEntries, view, baseCollapsingHeight) {
+      const bodyCount = bodyNodes.length;
+      const rawRuns = [];
+      let lastAnimatedIndex = -1;
+      let totalSelectedCount = animatedSet.size;
+      const isWanted = (node) => wanted.has(node.dataset?.sessionId ?? node.getAttribute('data-session-id'));
+      for (let i = 0; i < bodyCount; i++) {
+        const node = bodyNodes[i];
+        if (animatedSet.has(node)) {
+          lastAnimatedIndex = i;
+          continue;
+        }
+        if (!isWanted(node)) continue;
+        totalSelectedCount++;
+        const lastRun = rawRuns[rawRuns.length - 1];
+        if (lastRun && lastRun.end === i - 1) lastRun.end = i;
+        else rawRuns.push({ start: i, end: i });
+      }
+      const trimmedRuns = [];
+      const extraVisibleRuns = [];
+      const belowTrimmedRuns = [];
+      let removedAbove = 0;
+      let extraVisibleHeight = 0;
+      let lastVisibleSelectedIndex = lastAnimatedIndex;
+      const nodeRect = (idx) => bodyNodes[idx].getBoundingClientRect();
+      const saveRange = (start, end) => {
+        const saved = [];
+        for (let i = start; i <= end; i++) saved.push(bodyNodes[i].style.cssText);
+        return saved;
+      };
+      const pushTrimmed = (start, end, startRect, endRect, above) => {
+        const height = Math.max(0, endRect.bottom - startRect.top);
+        const run = { start, end, height, startTop: startRect.top, saved: saveRange(start, end) };
+        trimmedRuns.push(run);
+        if (above) removedAbove += height;
+        else belowTrimmedRuns.push(run);
+      };
+      const pushExtraVisible = (start, end, startRect, endRect) => {
+        const height = endRect.bottom - startRect.top;
+        if (height <= 0) return;
+        extraVisibleRuns.push({ start, end, height, proxy: bodyNodes[start], saved: saveRange(start, end) });
+        extraVisibleHeight += height;
+        if (end > lastVisibleSelectedIndex) lastVisibleSelectedIndex = end;
+      };
+      for (let r = 0; r < rawRuns.length; r++) {
+        const raw = rawRuns[r];
+        const startRect = nodeRect(raw.start);
+        if (startRect.width <= 0 || startRect.height <= 0) continue;
+        const endRect = raw.end === raw.start ? startRect : nodeRect(raw.end);
+        if (Math.ceil(endRect.bottom) <= view.top) {
+          pushTrimmed(raw.start, raw.end, startRect, endRect, true);
+          continue;
+        }
+        if (Math.floor(startRect.top) >= view.bottom) {
+          pushTrimmed(raw.start, raw.end, startRect, endRect, false);
+          continue;
+        }
+        let curStart = raw.start;
+        let curStartRect = startRect;
+        if (Math.ceil(curStartRect.bottom) <= view.top) {
+          let lo = curStart;
+          let hi = raw.end;
+          while (lo < hi) {
+            const mid = (lo + hi + 1) >>> 1;
+            if (Math.ceil(nodeRect(mid).bottom) <= view.top) lo = mid;
+            else hi = mid - 1;
+          }
+          const aboveEndRect = nodeRect(lo);
+          if (Math.ceil(aboveEndRect.bottom) <= view.top) {
+            pushTrimmed(curStart, lo, curStartRect, aboveEndRect, true);
+            curStart = lo + 1;
+            if (curStart <= raw.end) curStartRect = nodeRect(curStart);
+          }
+        }
+        if (curStart <= raw.end) {
+          if (Math.floor(endRect.top) >= view.bottom) {
+            let lo = curStart;
+            let hi = raw.end;
+            while (lo < hi) {
+              const mid = (lo + hi) >>> 1;
+              if (Math.floor(nodeRect(mid).top) >= view.bottom) hi = mid;
+              else lo = mid + 1;
+            }
+            const belowStartRect = nodeRect(lo);
+            if (Math.floor(belowStartRect.top) >= view.bottom) {
+              if (lo > curStart) pushExtraVisible(curStart, lo - 1, curStartRect, nodeRect(lo - 1));
+              pushTrimmed(lo, raw.end, belowStartRect, endRect, false);
+            } else {
+              pushExtraVisible(curStart, raw.end, curStartRect, endRect);
+            }
+          } else {
+            pushExtraVisible(curStart, raw.end, curStartRect, endRect);
+          }
+        }
+      }
+      const collapsingHeight = baseCollapsingHeight + extraVisibleHeight;
+      let farTail = null;
+      const searchStart = Math.max(0, lastVisibleSelectedIndex + 1);
+      if (totalSelectedCount < bodyCount && bodyCount - searchStart >= 16) {
+        const farThreshold = view.bottom + collapsingHeight + 64;
+        const belowTrimmedPrefix = new Float64Array(belowTrimmedRuns.length + 1);
+        for (let i = 0; i < belowTrimmedRuns.length; i++) {
+          belowTrimmedPrefix[i + 1] = belowTrimmedPrefix[i] + belowTrimmedRuns[i].height;
+        }
+        const selectedBelowBefore = (idx) => {
+          let lo = 0;
+          let hi = belowTrimmedRuns.length;
+          while (lo < hi) {
+            const mid = (lo + hi) >>> 1;
+            if (belowTrimmedRuns[mid].end < idx) lo = mid + 1;
+            else hi = mid;
+          }
+          let sum = belowTrimmedPrefix[lo];
+          if (lo < belowTrimmedRuns.length && belowTrimmedRuns[lo].start < idx) {
+            sum += Math.max(0, nodeRect(idx).top - belowTrimmedRuns[lo].startTop);
+          }
+          return sum;
+        };
+        const unselectedTop = (idx) => nodeRect(idx).top - selectedBelowBefore(idx);
+        const lastBodyRect = nodeRect(bodyCount - 1);
+        const firstSearchTop = unselectedTop(searchStart);
+        const lastSearchTop = unselectedTop(bodyCount - 1);
+        if (firstSearchTop <= lastSearchTop && lastSearchTop >= farThreshold) {
+          let lo = searchStart;
+          let hi = bodyCount - 1;
+          while (lo < hi) {
+            const mid = (lo + hi) >>> 1;
+            if (unselectedTop(mid) < farThreshold) lo = mid + 1;
+            else hi = mid;
+          }
+          while (lo < bodyCount && isWanted(bodyNodes[lo])) lo++;
+          if (bodyCount - lo >= 16) {
+            const tailNodes = [];
+            const tailSaved = [];
+            for (let i = lo; i < bodyCount; i++) {
+              const node = bodyNodes[i];
+              if (isWanted(node)) continue;
+              tailNodes.push(node);
+              tailSaved.push(node.style.cssText);
+            }
+            if (tailNodes.length >= 16) {
+              const tailStartRect = nodeRect(lo);
+              const farTotalHeight = lastBodyRect.bottom - tailStartRect.top;
+              let farSelectedHeight = 0;
+              for (let i = 0; i < belowTrimmedRuns.length; i++) {
+                if (belowTrimmedRuns[i].start > lo) farSelectedHeight += belowTrimmedRuns[i].height;
+              }
+              const farUnselectedHeight = Math.max(0, farTotalHeight - farSelectedHeight);
+              if (farUnselectedHeight > 0) {
+                farTail = {
+                  start: lo,
+                  proxy: tailNodes[0],
+                  nodes: tailNodes,
+                  saved: tailSaved,
+                  farUnselectedHeight,
+                };
+              }
+            }
+          }
+        }
+      }
+      return {
+        trimmedRuns,
+        extraVisibleRuns,
+        farTail,
+        removedAbove,
+        collapsingHeight,
+        totalSelectedCount,
+      };
+    }
+
     let starPrepared = null;
 
     function stopPrepared(prep) {
@@ -1579,42 +1781,21 @@ window.__ModuleLoader__.load({
           savedStyle: entry.savedStyle, particles: entry.particles,
         }));
         if (rows.length === 0) return resolve();
-        let farNodes = null;
-        let farHeight = 0;
-        let farCompacted = false;
-        const bodyCount = bodyNodes.length;
-        if (bodyCount > 40) {
-          let collapseTravel = 0;
-          for (const row of rows) collapseTravel += row.height;
-          const farThreshold = view.bottom + collapseTravel + 64;
-          const firstBodyRect = bodyNodes[0].getBoundingClientRect();
-          const lastBodyRect = bodyNodes[bodyCount - 1].getBoundingClientRect();
-          if (firstBodyRect.top <= lastBodyRect.top && lastBodyRect.top >= farThreshold) {
-            let lo = 0;
-            let hi = bodyCount - 1;
-            while (lo < hi) {
-              const mid = (lo + hi) >>> 1;
-              const rect = mid === 0 ? firstBodyRect : mid === bodyCount - 1 ? lastBodyRect : bodyNodes[mid].getBoundingClientRect();
-              if (rect.top < farThreshold) lo = mid + 1;
-              else hi = mid;
-            }
-            if (bodyCount - lo >= 16) {
-              const startRect = lo === 0 ? firstBodyRect : lo === bodyCount - 1 ? lastBodyRect : bodyNodes[lo].getBoundingClientRect();
-              farHeight = lastBodyRect.bottom - startRect.top;
-              if (farHeight > 0) {
-                farNodes = [];
-                for (let i = lo; i < bodyCount; i++) {
-                  const node = bodyNodes[i];
-                  farNodes.push({
-                    node,
-                    savedStyle: node.style.cssText,
-                    deleting: wanted.has(node.getAttribute('data-session-id')),
-                  });
-                }
-              }
-            }
-          }
-        }
+        const animatedNodeSet = new Set(rows.map((r) => r.node));
+        let baseCollapsingHeight = 0;
+        for (const r of rows) baseCollapsingHeight += r.height;
+        const {
+          trimmedRuns,
+          extraVisibleRuns,
+          farTail,
+          removedAbove,
+          collapsingHeight,
+        } = classifyExitRows(bodyNodes, wanted, animatedNodeSet, null, view, baseCollapsingHeight);
+        const trimmedSelected = trimmedRuns.length > 0;
+        const scroller = removedAbove > 0 ? findScrollContainer(table) : null;
+        let offscreenCompacted = false;
+        let savedScrollTop = 0;
+        let scrollShifted = false;
         const pixels = width * height;
         const scale = Math.min(2, Math.max(1, Math.sqrt(4500000 / Math.max(1, pixels))));
         let canvas = null, renderer = null, engine = null;
@@ -1663,9 +1844,21 @@ window.__ModuleLoader__.load({
             row.node.style.cssText = row.savedStyle;
             for (const child of row.node.children) child.style.visibility = '';
           }
-          if (farCompacted && farNodes) {
-            farCompacted = false;
-            for (const entry of farNodes) entry.node.style.cssText = entry.savedStyle;
+          if (offscreenCompacted) {
+            offscreenCompacted = false;
+            for (const run of trimmedRuns) {
+              for (let i = run.start; i <= run.end; i++) bodyNodes[i].style.cssText = run.saved[i - run.start];
+            }
+            for (const run of extraVisibleRuns) {
+              for (let i = run.start; i <= run.end; i++) bodyNodes[i].style.cssText = run.saved[i - run.start];
+            }
+            if (farTail) {
+              for (let i = 0; i < farTail.nodes.length; i++) farTail.nodes[i].style.cssText = farTail.saved[i];
+            }
+            if (scrollShifted && scroller) {
+              scroller.scrollTop = savedScrollTop;
+              scrollShifted = false;
+            }
           }
           if (reserve) reserve.style.cssText = reserveSavedStyle;
           if (reserveMessage) reserveMessage.style.cssText = reserveMessageSavedStyle;
@@ -1694,14 +1887,8 @@ window.__ModuleLoader__.load({
           try { renderer.dispose(); } catch (error) {}
           if (restore) restoreRows();
           else {
-            if (farCompacted && farNodes) {
-              for (let i = 1; i < farNodes.length; i++) {
-                const entry = farNodes[i];
-                if (!entry.deleting) entry.node.style.cssText = entry.savedStyle;
-              }
-              const first = farNodes[0];
-              first.node.style.cssText = first.savedStyle;
-              if (first.deleting) first.node.style.display = 'none';
+            if (offscreenCompacted && farTail) {
+              for (let i = 0; i < farTail.nodes.length; i++) farTail.nodes[i].style.cssText = farTail.saved[i];
             }
             signal?.addEventListener('abort', onLateAbort, { once: true });
           }
@@ -1710,7 +1897,8 @@ window.__ModuleLoader__.load({
           if (!restore) {
             safety = setTimeout(() => {
               if (rows.some((row) => row.node.isConnected)
-                || (farCompacted && farNodes && farNodes.some((entry) => entry.deleting && entry.node.isConnected))) {
+                || (offscreenCompacted && (trimmedRuns.some((run) => bodyNodes[run.start].isConnected)
+                  || extraVisibleRuns.some((run) => run.proxy.isConnected)))) {
                 restoreRows();
               }
             }, safetyMs);
@@ -1740,33 +1928,44 @@ window.__ModuleLoader__.load({
               row.node.style.overflow = 'hidden';
               row.node.style.boxSizing = 'border-box';
             }
-            if (farNodes && !farCompacted) {
-              farCompacted = true;
-              const proxyStyle = farNodes[0].node.style;
-              proxyStyle.boxSizing = 'border-box';
-              proxyStyle.overflow = 'hidden';
-              proxyStyle.visibility = 'hidden';
-              proxyStyle.pointerEvents = 'none';
-              proxyStyle.paddingTop = '0px';
-              proxyStyle.paddingBottom = '0px';
-              proxyStyle.borderTopWidth = '0px';
-              proxyStyle.height = farHeight.toFixed(3) + 'px';
-              for (let i = 1; i < farNodes.length; i++) farNodes[i].node.style.display = 'none';
+            if (trimmedRuns.length > 0 || extraVisibleRuns.length > 0 || farTail !== null) {
+              offscreenCompacted = true;
+              for (const run of trimmedRuns) {
+                for (let i = run.start; i <= run.end; i++) bodyNodes[i].style.display = 'none';
+              }
+              if (removedAbove > 0 && scroller) {
+                savedScrollTop = scroller.scrollTop;
+                scrollShifted = true;
+                scroller.scrollTop = Math.max(0, savedScrollTop - removedAbove);
+              }
+              for (const run of extraVisibleRuns) {
+                initCollapsedProxy(run.proxy);
+                for (let i = run.start + 1; i <= run.end; i++) bodyNodes[i].style.display = 'none';
+              }
+              if (farTail) {
+                initCollapsedProxy(farTail.proxy);
+                farTail.proxy.style.height = farTail.farUnselectedHeight.toFixed(3) + 'px';
+                for (let i = 1; i < farTail.nodes.length; i++) farTail.nodes[i].style.display = 'none';
+              }
             }
           }
           if (reserve && reserveHeight > 0) {
             reserve.style.height = (reserveHeight * progress).toFixed(3) + 'px';
             if (reserveMessage) {
               reserveMessage.style.top = (-tableRowsHeight * (1 - progress)).toFixed(3) + 'px';
+              if (trimmedSelected) reserveMessage.style.top = (-collapsingHeight * (1 - progress)).toFixed(3) + 'px';
               reserveMessage.style.opacity = String(starSmoothstep(0.16, 0.94, progress));
             }
           }
+          const remain = 1 - progress;
           for (const row of rows) {
-            const remain = 1 - progress;
             row.node.style.height = (row.height * remain).toFixed(3) + 'px';
             row.node.style.paddingTop = (row.paddingTop * remain).toFixed(3) + 'px';
             row.node.style.paddingBottom = (row.paddingBottom * remain).toFixed(3) + 'px';
             if (row.borderWidth > 0) row.node.style.borderTopWidth = (row.borderWidth * remain).toFixed(3) + 'px';
+          }
+          for (const run of extraVisibleRuns) {
+            run.proxy.style.height = (run.height * remain).toFixed(3) + 'px';
           }
         }
 
@@ -1804,9 +2003,9 @@ window.__ModuleLoader__.load({
             raf = requestAnimationFrame(frame);
             return;
           }
-          const collapseProgress = starClamp01((t - STARDUST.hold - STARDUST.dissolve) / STARDUST.settle);
-          collapse(collapseProgress);
-          if (collapseProgress >= 1) {
+          const rawCollapse = starClamp01((t - STARDUST.hold - STARDUST.dissolve) / STARDUST.settle);
+          collapse(starEaseInOutCubic(rawCollapse));
+          if (rawCollapse >= 1) {
             finish(false);
             return;
           }
@@ -1837,7 +2036,7 @@ window.__ModuleLoader__.load({
         raf = requestAnimationFrame(frame);
       });
     }
-    const SHRED = { hold: 360, feed: 1560, settle: 470, moveFrom: 260, move: 430, stride: 2360, linger: 540, close: 370 };
+    const SHRED = { feed: 1560 };
     const rgbMix = (a, b, p) => a.slice(0, 3).map((v, i) => Math.round(v + (b[i] - v) * p));
     const rgbString = (a) => 'rgb(' + a.slice(0, 3).join(',') + ')';
 
@@ -1984,7 +2183,7 @@ window.__ModuleLoader__.load({
           clip: null,
           done: false,
         });
-        if (features.length >= 6) break;
+        if (features.length >= 24) break;
       }
       if (!features.length) return null;
       return {
@@ -2090,14 +2289,17 @@ window.__ModuleLoader__.load({
           paddingTop: parseFloat(style.paddingTop) || 0, paddingBottom: parseFloat(style.paddingBottom) || 0,
           borderTop: parseFloat(style.borderTopWidth) || 0, background: starComposite(starColor(style.backgroundColor), appBackground),
         });
-        if (features.length >= 6) break;
+        if (features.length >= 24) break;
       }
       if (!features.length) return Promise.resolve();
       const preparedClips = shredTakePreparation(table, ids);
-      const rate = Math.min(1, 6500 / (SHRED.hold + SHRED.stride * (features.length - 1) + SHRED.feed + SHRED.linger + SHRED.close));
+      const hold = 120;
+      const stagger = Math.min(82, Math.max(54, 580 / Math.max(1, features.length)));
+      const feedDur = 640;
+      const cutRate = feedDur / SHRED.feed;
       features.forEach((row, i) => {
-        row.at = (SHRED.hold + i * SHRED.stride) * rate;
-        row.collapseAt = row.at + (SHRED.feed + 30) * rate;
+        row.at = hold + i * stagger;
+        row.feedDur = feedDur;
         const cached = preparedClips?.get(row.node);
         let clip = null;
         if (cached && cached.clip) {
@@ -2109,165 +2311,29 @@ window.__ModuleLoader__.load({
         if (!clip) clip = starCaptureRow(row.node, row.rect.left, row.rect.top, Math.ceil(row.width), Math.ceil(row.height), row.background, undefined, styleCache);
         row.chips = shredChips(row, clip, palette);
       });
-      const featureOrderSet = new Set(features.map((f) => f.order));
-      const rawRuns = [];
-      let totalSelectedCount = features.length;
-      for (let i = 0; i < nodes.length; i++) {
-        if (!wanted.has(nodes[i].dataset.sessionId)) continue;
-        if (featureOrderSet.has(i)) continue;
-        totalSelectedCount++;
-        const lastRun = rawRuns[rawRuns.length - 1];
-        if (lastRun && lastRun.end === i - 1) lastRun.end = i;
-        else rawRuns.push({ start: i, end: i });
-      }
+      const featureNodeSet = new Set(features.map((f) => f.node));
       let featuresTotalHeight = 0;
       for (const f of features) featuresTotalHeight += f.height;
-      const bandTop = view.top - 64;
-      const bandBottom = view.bottom + featuresTotalHeight + 64;
-      const lastFeatureOrder = features[features.length - 1].order;
-      const remainderRuns = [];
-      let farTail = null;
-      let featureCursor = 0;
-      let selectedHeightSoFar = 0;
-      const nodeRect = (idx) => nodes[idx].getBoundingClientRect();
-      const pushRunSegment = (start, end, startRect, endRect, earlyCompact) => {
-        const segHeight = endRect.bottom - startRect.top;
-        if (segHeight <= 0) return 0;
-        const saved = [];
-        for (let i = start; i <= end; i++) saved.push(nodes[i].style.cssText);
-        remainderRuns.push({
-          start,
-          end,
-          height: segHeight,
-          earlyCompact: earlyCompact && end > start,
-          compacted: false,
-          collapsed: false,
-          proxy: nodes[start],
-          saved,
-        });
-        return segHeight;
-      };
-      const buildFarTail = (startIdx, startRect, runIdx, endRectOfRun) => {
-        const lastNodeRect = nodeRect(nodes.length - 1);
-        const farTotalHeight = lastNodeRect.bottom - startRect.top;
-        if (farTotalHeight <= 0) return null;
-        let farSelectedHeight = 0;
-        const allSelectedInTail = runIdx === rawRuns.length - 1 && rawRuns[runIdx].end === nodes.length - 1;
-        if (allSelectedInTail) {
-          farSelectedHeight = farTotalHeight;
-        } else {
-          farSelectedHeight += Math.max(0, endRectOfRun.bottom - startRect.top);
-          for (let j = runIdx + 1; j < rawRuns.length; j++) {
-            const seg = rawRuns[j];
-            const segStart = nodeRect(seg.start);
-            const segEnd = seg.end === seg.start ? segStart : (seg.end === nodes.length - 1 ? lastNodeRect : nodeRect(seg.end));
-            farSelectedHeight += Math.max(0, segEnd.bottom - segStart.top);
-          }
-        }
-        const tailNodes = [];
-        const tailSaved = [];
-        const tailDeleting = [];
-        for (let i = startIdx; i < nodes.length; i++) {
-          const node = nodes[i];
-          tailNodes.push(node);
-          tailSaved.push(node.style.cssText);
-          tailDeleting.push(wanted.has(node.dataset.sessionId));
-        }
-        const clampedSelected = Math.min(farTotalHeight, farSelectedHeight);
-        return {
-          start: startIdx,
-          proxy: nodes[startIdx],
-          nodes: tailNodes,
-          saved: tailSaved,
-          deleting: tailDeleting,
-          farTotalHeight,
-          farSelectedHeight: clampedSelected,
-          farUnselectedHeight: Math.max(0, farTotalHeight - clampedSelected),
-          compacted: false,
-        };
-      };
-      for (let r = 0; r < rawRuns.length; r++) {
-        const raw = rawRuns[r];
-        while (featureCursor < features.length && features[featureCursor].order < raw.start) {
-          selectedHeightSoFar += features[featureCursor].height;
-          featureCursor++;
-        }
-        const startRect = nodeRect(raw.start);
-        if (startRect.width <= 0 || startRect.height <= 0) continue;
-        const endRect = raw.end === raw.start ? startRect : nodeRect(raw.end);
-        if (raw.start > lastFeatureOrder && startRect.top - selectedHeightSoFar >= view.bottom + 64 && nodes.length - raw.start >= 16) {
-          farTail = buildFarTail(raw.start, startRect, r, endRect);
-          if (farTail) break;
-        }
-        if (endRect.bottom <= bandTop || startRect.top >= bandBottom) {
-          selectedHeightSoFar += pushRunSegment(raw.start, raw.end, startRect, endRect, true);
-          continue;
-        }
-        if (startRect.top >= bandTop && endRect.bottom <= bandBottom) {
-          selectedHeightSoFar += pushRunSegment(raw.start, raw.end, startRect, endRect, false);
-          continue;
-        }
-        let curStart = raw.start;
-        let curStartRect = startRect;
-        if (curStartRect.top < bandTop) {
-          let lo = curStart;
-          let hi = raw.end;
-          while (lo < hi) {
-            const mid = (lo + hi + 1) >>> 1;
-            if (nodeRect(mid).bottom <= bandTop) lo = mid;
-            else hi = mid - 1;
-          }
-          const aboveEndRect = nodeRect(lo);
-          if (aboveEndRect.bottom <= bandTop) {
-            selectedHeightSoFar += pushRunSegment(curStart, lo, curStartRect, aboveEndRect, true);
-            curStart = lo + 1;
-            if (curStart <= raw.end) curStartRect = nodeRect(curStart);
-          }
-        }
-        if (curStart <= raw.end) {
-          if (endRect.bottom > bandBottom) {
-            let lo = curStart;
-            let hi = raw.end;
-            while (lo < hi) {
-              const mid = (lo + hi) >>> 1;
-              if (nodeRect(mid).top >= bandBottom) hi = mid;
-              else lo = mid + 1;
-            }
-            const belowStartRect = nodeRect(lo);
-            if (belowStartRect.top >= bandBottom) {
-              if (lo > curStart) {
-                selectedHeightSoFar += pushRunSegment(curStart, lo - 1, curStartRect, nodeRect(lo - 1), false);
-              }
-              if (lo > lastFeatureOrder && belowStartRect.top - selectedHeightSoFar >= view.bottom + 64 && nodes.length - lo >= 16) {
-                farTail = buildFarTail(lo, belowStartRect, r, endRect);
-                if (farTail) break;
-              }
-              selectedHeightSoFar += pushRunSegment(lo, raw.end, belowStartRect, endRect, true);
-            } else {
-              selectedHeightSoFar += pushRunSegment(curStart, raw.end, curStartRect, endRect, false);
-            }
-          } else {
-            selectedHeightSoFar += pushRunSegment(curStart, raw.end, curStartRect, endRect, false);
-          }
-        }
-      }
-      let totalRemainderHeight = farTail ? farTail.farSelectedHeight : 0;
-      const remainderBeforeFeature = new Float64Array(features.length);
-      for (const run of remainderRuns) {
-        totalRemainderHeight += run.height;
-        for (let k = 0; k < features.length; k++) {
-          if (run.end < features[k].order) remainderBeforeFeature[k] += run.height;
-        }
-      }
+      const {
+        trimmedRuns,
+        extraVisibleRuns,
+        farTail,
+        removedAbove,
+        collapsingHeight,
+        totalSelectedCount,
+      } = classifyExitRows(nodes, wanted, featureNodeSet, null, view, featuresTotalHeight);
       const last = features[features.length - 1];
-      const lastFeedEnd = last.at + SHRED.feed * rate;
-      const end = lastFeedEnd + (SHRED.linger + SHRED.close) * rate;
+      const lastFeedEnd = last.at + feedDur;
+      const collapseStart = lastFeedEnd - 60;
+      const collapseDur = 300;
+      const end = collapseStart + collapseDur + 140;
       const reserve = totalSelectedCount === nodes.length ? table.querySelector('.sm-exit-reserve') : null;
       const message = reserve?.firstElementChild;
       const reserveInline = reserve?.style.cssText;
       const messageInline = message?.style.cssText;
       const reserveHeight = message?.getBoundingClientRect().height || 0;
-      const bodyHeight = Math.max(1, bounds.bottom - head.getBoundingClientRect().bottom - (parseFloat(theme.borderBottomWidth) || 0));
+      const headBottom = head.getBoundingClientRect().bottom;
+      const scroller = removedAbove > 0 ? findScrollContainer(table) : null;
       const overlay = document.createElement('canvas');
       const left = Math.max(view.left, Math.floor(bounds.right - cssRadius - 10));
       const top = Math.floor(view.top);
@@ -2285,55 +2351,32 @@ window.__ModuleLoader__.load({
       g.setTransform(pixelRatio, 0, 0, pixelRatio, -left * pixelRatio, -top * pixelRatio);
       document.body.appendChild(overlay);
 
-      const applyRunCompaction = (run) => {
-        const style = run.proxy.style;
-        style.boxSizing = 'border-box';
-        style.overflow = 'hidden';
-        style.minHeight = '0';
-        style.visibility = 'hidden';
-        style.pointerEvents = 'none';
-        style.paddingTop = '0px';
-        style.paddingBottom = '0px';
-        style.borderTopWidth = '0px';
-        style.height = run.height.toFixed(3) + 'px';
-        for (let i = run.start + 1; i <= run.end; i++) nodes[i].style.display = 'none';
-        run.compacted = true;
-      };
-      for (const run of remainderRuns) {
-        if (run.earlyCompact) applyRunCompaction(run);
-      }
-      if (farTail) {
-        const style = farTail.proxy.style;
-        style.boxSizing = 'border-box';
-        style.overflow = 'hidden';
-        style.minHeight = '0';
-        style.visibility = 'hidden';
-        style.pointerEvents = 'none';
-        style.paddingTop = '0px';
-        style.paddingBottom = '0px';
-        style.borderTopWidth = '0px';
-        style.height = farTail.farTotalHeight.toFixed(3) + 'px';
-        for (let i = 1; i < farTail.nodes.length; i++) farTail.nodes[i].style.display = 'none';
-        farTail.compacted = true;
-      }
-
       return new Promise((resolve) => {
         let raf, timer, previous, safety, resizeObserver, contentObserver;
-        let elapsed = 0, done = false;
+        let elapsed = 0, done = false, trimmed = false;
+        let savedScrollTop = 0, scrollShifted = false;
+        let startCardBottom = Math.min(bounds.bottom, view.bottom);
         const reducedChanged = () => { if (reduced?.matches) abort(); };
         const visibility = () => { if (document.hidden) abort(); };
+        const onScroll = () => { if (!trimmed) abort(); };
         function abort() { finish(true); }
         function restore() {
           for (const row of features) row.node.style.cssText = row.inline;
-          for (const run of remainderRuns) {
-            if (!run.compacted && !run.collapsed) continue;
-            for (let i = run.start; i <= run.end; i++) nodes[i].style.cssText = run.saved[i - run.start];
-            run.compacted = false;
-            run.collapsed = false;
-          }
-          if (farTail && farTail.compacted) {
-            for (let i = 0; i < farTail.nodes.length; i++) farTail.nodes[i].style.cssText = farTail.saved[i];
-            farTail.compacted = false;
+          if (trimmed) {
+            for (const run of trimmedRuns) {
+              for (let i = run.start; i <= run.end; i++) nodes[i].style.cssText = run.saved[i - run.start];
+            }
+            for (const run of extraVisibleRuns) {
+              for (let i = run.start; i <= run.end; i++) nodes[i].style.cssText = run.saved[i - run.start];
+            }
+            if (farTail) {
+              for (let i = 0; i < farTail.nodes.length; i++) farTail.nodes[i].style.cssText = farTail.saved[i];
+            }
+            if (scrollShifted && scroller) {
+              scroller.scrollTop = savedScrollTop;
+              scrollShifted = false;
+            }
+            trimmed = false;
           }
           if (reserve) reserve.style.cssText = reserveInline;
           if (message) message.style.cssText = messageInline;
@@ -2354,16 +2397,12 @@ window.__ModuleLoader__.load({
           document.removeEventListener('visibilitychange', visibility);
           window.removeEventListener('resize', abort);
           window.removeEventListener('pagehide', abort);
-          window.removeEventListener('scroll', abort, true);
+          window.removeEventListener('scroll', onScroll, true);
           overlay.remove();
           if (aborted) restore();
           else {
-            if (farTail && farTail.compacted) {
-              for (let i = 1; i < farTail.nodes.length; i++) {
-                if (!farTail.deleting[i]) farTail.nodes[i].style.cssText = farTail.saved[i];
-              }
-              farTail.nodes[0].style.cssText = farTail.saved[0];
-              if (farTail.deleting[0]) farTail.nodes[0].style.display = 'none';
+            if (trimmed && farTail) {
+              for (let i = 0; i < farTail.nodes.length; i++) farTail.nodes[i].style.cssText = farTail.saved[i];
             }
             signal?.addEventListener('abort', lateAbort, { once: true });
           }
@@ -2371,85 +2410,108 @@ window.__ModuleLoader__.load({
           const safetyMs = ids.length > 200 ? Math.min(30000, ids.length * 15) : 3000;
           if (!aborted) safety = setTimeout(() => {
             if (features.some((row) => row.node.isConnected)
-              || remainderRuns.some((run) => (run.compacted || run.collapsed) && nodes[run.start].isConnected)
-              || (farTail && farTail.compacted && farTail.nodes.some((n, idx) => farTail.deleting[idx] && n.isConnected))) {
+              || (trimmed && (trimmedRuns.some((run) => nodes[run.start].isConnected)
+                || extraVisibleRuns.some((run) => run.proxy.isConnected)))) {
               restore();
             }
           }, safetyMs);
         }
 
-        function collapse(row, progress) {
-          const prevProgress = row.progress;
-          if (progress === prevProgress) return;
-          row.progress = progress;
-          const keep = 1 - progress;
-          const style = row.node.style;
-          if (prevProgress === 0) {
-            style.boxSizing = 'border-box';
-            style.overflow = 'hidden';
-            style.minHeight = '0';
-            style.visibility = 'hidden';
-            style.pointerEvents = 'none';
+        function trimOffscreenBeforeCollapse() {
+          if (trimmed) return;
+          trimmed = true;
+          for (const run of trimmedRuns) {
+            for (let i = run.start; i <= run.end; i++) nodes[i].style.display = 'none';
           }
-          style.height = (row.height * keep).toFixed(3) + 'px';
-          style.paddingTop = (row.paddingTop * keep).toFixed(3) + 'px';
-          style.paddingBottom = (row.paddingBottom * keep).toFixed(3) + 'px';
-          style.borderTopWidth = (row.borderTop * keep).toFixed(3) + 'px';
+          if (removedAbove > 0 && scroller) {
+            savedScrollTop = scroller.scrollTop;
+            scrollShifted = true;
+            scroller.scrollTop = Math.max(0, savedScrollTop - removedAbove);
+          }
+          for (const run of extraVisibleRuns) {
+            initCollapsedProxy(run.proxy);
+            for (let i = run.start + 1; i <= run.end; i++) nodes[i].style.display = 'none';
+          }
+          if (farTail) {
+            initCollapsedProxy(farTail.proxy);
+            farTail.proxy.style.height = farTail.farUnselectedHeight.toFixed(3) + 'px';
+            for (let i = 1; i < farTail.nodes.length; i++) farTail.nodes[i].style.display = 'none';
+          }
+          for (const row of features) {
+            initCollapsedProxy(row.node);
+          }
+          startCardBottom = Math.min(table.getBoundingClientRect().bottom, view.bottom);
         }
-
-        const collapseBeforeFeature = (k, together) => {
-          let sum = remainderBeforeFeature[k] * together;
-          for (let j = 0; j < k; j++) sum += features[j].height * features[j].progress;
-          return sum;
-        };
 
         function draw(time) {
           for (const row of features) {
             if (time < row.at) continue;
-            const feed = shredFeed(time - row.at, SHRED.feed * rate);
-            const progress = starSmoothstep(row.collapseAt, row.collapseAt + SHRED.settle * rate, time);
-            if (row.progress === 0) {
+            if (!trimmed) {
+              const feed = shredFeed(time - row.at, row.feedDur);
               const translation = 'translate3d(' + ((row.width + 2) * feed).toFixed(3) + 'px,0,0)';
               if (row.node.style.transform !== translation) row.node.style.transform = translation;
               row.node.style.pointerEvents = 'none';
             }
-            if (progress > 0) collapse(row, progress);
           }
-          const together = time >= last.collapseAt ? starSmoothstep(last.collapseAt, last.collapseAt + SHRED.settle * rate, time) : 0;
-          if (together > 0) {
-            for (const run of remainderRuns) {
-              if (!run.collapsed) {
-                if (!run.compacted) applyRunCompaction(run);
-                run.collapsed = true;
-              }
-              run.proxy.style.height = (run.height * (1 - together)).toFixed(3) + 'px';
+          let cp = 0;
+          let removedVisible = 0;
+          let addedReserve = 0;
+          if (time >= collapseStart) {
+            trimOffscreenBeforeCollapse();
+            cp = starEaseInOutCubic((time - collapseStart) / collapseDur);
+            const keep = 1 - cp;
+            for (const row of features) {
+              row.node.style.height = (row.height * keep).toFixed(3) + 'px';
+              row.node.style.paddingTop = (row.paddingTop * keep).toFixed(3) + 'px';
+              row.node.style.paddingBottom = (row.paddingBottom * keep).toFixed(3) + 'px';
+              row.node.style.borderTopWidth = (row.borderTop * keep).toFixed(3) + 'px';
             }
-            if (farTail && farTail.compacted) {
-              farTail.proxy.style.height = (farTail.farUnselectedHeight + farTail.farSelectedHeight * (1 - together)).toFixed(3) + 'px';
+            for (const run of extraVisibleRuns) {
+              run.proxy.style.height = (run.height * keep).toFixed(3) + 'px';
+            }
+            removedVisible = collapsingHeight * cp;
+            if (reserve && message && reserveHeight > 0) {
+              addedReserve = reserveHeight * cp;
+              reserve.style.height = addedReserve.toFixed(3) + 'px';
+              message.style.top = (-collapsingHeight * keep).toFixed(3) + 'px';
+              message.style.opacity = String(starSmoothstep(0.18, 0.92, cp));
             }
           }
-          let removedHeight = totalRemainderHeight * together;
-          for (let j = 0; j < features.length; j++) removedHeight += features[j].height * features[j].progress;
-          const emptyProgress = Math.min(1, removedHeight / bodyHeight);
-          const addedHeight = reserveHeight * emptyProgress;
-          if (reserve && message) {
-            reserve.style.height = addedHeight.toFixed(3) + 'px';
-            message.style.top = (-bodyHeight * (1 - emptyProgress)).toFixed(3) + 'px';
-            message.style.opacity = String(starSmoothstep(0.68, 0.98, emptyProgress));
+          const firstV = features[0];
+          const lastV = features[features.length - 1];
+          let center = firstV.startTop + firstV.height / 2;
+          let half = firstV.height * 0.44;
+          const open = starSmoothstep(20, hold, time) * (1 - starSmoothstep(collapseStart + collapseDur * 0.55, end, time));
+          let wSum = 0;
+          let cSum = 0;
+          let minT = Infinity;
+          let maxB = -Infinity;
+          for (const row of features) {
+            const u = (time - row.at) / row.feedDur;
+            const w = starSmoothstep(-0.18, 0.08, u) * (1 - starSmoothstep(0.84, 1.08, u));
+            if (w <= 0.001) continue;
+            const cy = row.startTop + row.height / 2;
+            wSum += w;
+            cSum += w * cy;
+            minT = Math.min(minT, row.startTop + row.height * 0.06);
+            maxB = Math.max(maxB, row.startTop + row.height * 0.94);
           }
-          let rowIndex = 0;
-          while (rowIndex + 1 < features.length && time >= features[rowIndex + 1].at) rowIndex++;
-          const row = features[rowIndex];
-          const next = features[rowIndex + 1];
-          const rowY = row.startTop - collapseBeforeFeature(rowIndex, together) + row.height / 2;
-          const nextY = next ? next.startTop - collapseBeforeFeature(rowIndex + 1, together) + next.height / 2 : rowY;
-          const moveAt = row.at + (SHRED.feed + SHRED.moveFrom) * rate;
-          const travelling = next ? starSmoothstep(moveAt, moveAt + SHRED.move * rate, time) : 0;
-          const center = rowY + (nextY - rowY) * travelling;
-          const open = starSmoothstep(40 * rate, (SHRED.hold + 15) * rate, time) *
-            (1 - starSmoothstep(lastFeedEnd + SHRED.linger * rate, end, time)) *
-            (1 - 0.24 * Math.sin(Math.PI * travelling));
-          const liveBox = { left: bounds.left, right: bounds.right - 0.32, top: bounds.top, bottom: bounds.bottom - removedHeight + addedHeight - 0.32 };
+          if (wSum > 0.001) {
+            center = cSum / wSum;
+            half = Math.max(firstV.height * 0.44, (maxB - minT) * 0.5 * Math.min(1, wSum * 0.85));
+          } else if (time >= collapseStart) {
+            center = lastV.startTop + lastV.height / 2;
+            half = firstV.height * 0.44;
+          }
+          if (trimmed) {
+            const liveBottom = Math.max(headBottom + reserveHeight, startCardBottom - removedVisible + addedReserve);
+            center = Math.min(center, Math.max(headBottom + 8, liveBottom - 10));
+            half *= (1 - cp * 0.85);
+          }
+          const liveBoxBottom = trimmed
+            ? Math.max(headBottom + 8, startCardBottom - removedVisible + addedReserve - 0.32)
+            : bounds.bottom - 0.32;
+          const liveBox = { left: bounds.left, right: bounds.right - 0.32, top: bounds.top, bottom: liveBoxBottom };
           const r = Math.max(0, Math.min(cssRadius, (liveBox.bottom - liveBox.top) / 2, bounds.width / 2));
           g.clearRect(left, top, width, height);
           g.save();
@@ -2459,18 +2521,17 @@ window.__ModuleLoader__.load({
           for (let fi = 0; fi < features.length; fi++) {
             const fed = features[fi];
             if (time < fed.at) break;
-            if (fed.cutTop === fed.startTop && fi !== 0) fed.cutTop = fed.startTop - collapseBeforeFeature(fi, together);
-            paintShredChips(g, fed, time - fed.at, bounds.right, rate);
+            paintShredChips(g, fed, time - fed.at, bounds.right, cutRate);
           }
           g.restore();
           if (open <= 0.001) return;
           const s = shredContourPosition(liveBox, r, center);
-          const half = Math.max(5, row.height * 0.43) * open;
+          const hSpan = half * open;
           const borderTone = starComposite(starColor(theme.borderRightColor), appBackground);
           const inside = rgbMix(borderTone, isLight ? [79, 81, 86] : [17, 19, 23], 0.52 * open);
-          const softEdge = rgbMix(borderTone, isLight ? [103, 105, 112] : [122, 126, 135], open * (0.25 + 0.07 * Math.sin(Math.PI * travelling)));
-          shredLip(g, liveBox, r, s - half, s + half, -1.34 * open, 1.65 * open, inside);
-          shredLip(g, liveBox, r, s - half * 0.92, s + half * 0.92, -2.45 * open, 0.29 * open, softEdge);
+          const softEdge = rgbMix(borderTone, isLight ? [103, 105, 112] : [122, 126, 135], open * 0.28);
+          shredLip(g, liveBox, r, s - hSpan, s + hSpan, -1.34 * open, 1.65 * open, inside);
+          shredLip(g, liveBox, r, s - hSpan * 0.92, s + hSpan * 0.92, -2.45 * open, 0.29 * open, softEdge);
         }
 
         function frame(now) {
@@ -2488,9 +2549,10 @@ window.__ModuleLoader__.load({
         document.addEventListener('visibilitychange', visibility);
         window.addEventListener('resize', abort);
         window.addEventListener('pagehide', abort);
-        window.addEventListener('scroll', abort, { capture: true, passive: true });
+        window.addEventListener('scroll', onScroll, { capture: true, passive: true });
         if (typeof ResizeObserver !== 'undefined') {
           resizeObserver = new ResizeObserver(() => {
+            if (trimmed || done) return;
             const live = table.getBoundingClientRect();
             if (Math.abs(live.width - bounds.width) > 0.75 ||
                 Math.abs(live.top - bounds.top) > 0.75 || Math.abs(live.left - bounds.left) > 0.75) abort();
@@ -2531,6 +2593,34 @@ window.__ModuleLoader__.load({
         const storage = typeof window !== 'undefined' ? window.localStorage : undefined;
         storage?.setItem?.(LIST_CACHE_KEY, JSON.stringify({ v: 1, at: listCache.at, items: listCache.items }));
       } catch {}
+    }
+
+    let persistCacheIdle = 0;
+
+    function persistListCacheLater() {
+      if (listCache.items.length <= 32 || typeof window === 'undefined' || typeof window.requestIdleCallback !== 'function') {
+        persistListCache();
+        return;
+      }
+      if (persistCacheIdle) {
+        try { window.cancelIdleCallback?.(persistCacheIdle); } catch {}
+      }
+      persistCacheIdle = window.requestIdleCallback(() => {
+        persistCacheIdle = 0;
+        persistListCache();
+      }, { timeout: 600 });
+    }
+
+    function waitSmoothFrame(minDelayMs = 0) {
+      if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function'
+        || typeof document === 'undefined' || document.hidden || prefersReducedMotion()) {
+        return Promise.resolve();
+      }
+      return new Promise((resolve) => {
+        const finishFrame = () => { window.requestAnimationFrame(() => resolve()); };
+        if (minDelayMs > 0 && typeof setTimeout === 'function') setTimeout(finishFrame, minDelayMs);
+        else finishFrame();
+      });
     }
 
     const storedList = readStoredListCache();
@@ -3012,6 +3102,7 @@ window.__ModuleLoader__.load({
           setBusy(true);
           feedback.dismiss();
           setConfirming(false);
+          const actionStart = typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : 0;
           let exitController = null;
           let exitPromise = null;
           let exitIds = [];
@@ -3080,6 +3171,10 @@ window.__ModuleLoader__.load({
             const removed = resultNotice.removed;
             if (exitController && exitIds.some((id) => !removed.has(id))) exitController.abort();
             if (exitPromise) await exitPromise;
+            else if (route === 'delete' && removed.size > 0 && actionStart > 0) {
+              const remainModal = Math.max(0, MODAL_EXIT_MS + 16 - (performance.now() - actionStart));
+              await waitSmoothFrame(remainModal);
+            }
             if (route === 'delete' && removed.size > 0) {
               for (const id of removed) forgetRemovedSession(id);
             }
@@ -3087,7 +3182,7 @@ window.__ModuleLoader__.load({
             if (route === 'delete' && removed.size > 0) {
               setItems((prev) => prev.filter((item) => !removed.has(item.id)));
               listCache.items = listCache.items.filter((item) => !removed.has(item.id));
-              persistListCache();
+              persistListCacheLater();
               setSelected((prev) => {
                 const next = new Set([...prev].filter((id) => !removed.has(id)));
                 return next.size === prev.size ? prev : next;
@@ -3103,6 +3198,9 @@ window.__ModuleLoader__.load({
           } finally {
             pendingDeleteGate = null;
             releaseGate();
+            if (route === 'delete' && ids.length > 4 && aliveRef.current) {
+              await waitSmoothFrame(180);
+            }
             const pageRefresh = refresh({ silent: true });
             if (route === 'delete') {
               try {
@@ -3245,8 +3343,52 @@ window.__ModuleLoader__.load({
         }, 'dsh-archive-sessions: styles');
         const t = ctx.locale.bind(NS);
         const refreshSessions = () => ctx.sessions.refresh();
+        const forgetQueue = [];
+        let forgetBurst = 0;
+        let forgetBurstQueued = false;
+        let forgetRaf = 0;
+        let forgetTimer = 0;
+        const resetForgetBurst = () => {
+          if (forgetBurstQueued) return;
+          forgetBurstQueued = true;
+          Promise.resolve().then(() => { forgetBurst = 0; forgetBurstQueued = false; });
+        };
+        const pumpForgetQueue = () => {
+          forgetRaf = 0;
+          forgetTimer = 0;
+          for (const id of forgetQueue.splice(0, 8)) {
+            try { ctx.sessions.handleSessionRemoved?.(id); } catch {}
+          }
+          if (forgetQueue.length > 0) enqueueForgetPump();
+        };
+        const enqueueForgetPump = () => {
+          if (forgetRaf || forgetTimer) return;
+          if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+            forgetRaf = window.requestAnimationFrame(pumpForgetQueue);
+          } else if (typeof setTimeout === 'function') {
+            forgetTimer = setTimeout(pumpForgetQueue, 16);
+          } else {
+            pumpForgetQueue();
+          }
+        };
+        ctx.effect(() => () => {
+          if (forgetRaf && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+            try { window.cancelAnimationFrame(forgetRaf); } catch {}
+          }
+          if (forgetTimer && typeof clearTimeout === 'function') clearTimeout(forgetTimer);
+          forgetRaf = 0;
+          forgetTimer = 0;
+          forgetQueue.length = 0;
+        }, 'dsh-archive-sessions: removal pacer');
         const forgetRemovedSession = (id) => {
-          try { ctx.sessions.handleSessionRemoved?.(id); } catch {}
+          resetForgetBurst();
+          if (forgetBurst < 8 && forgetQueue.length === 0) {
+            forgetBurst += 1;
+            try { ctx.sessions.handleSessionRemoved?.(id); } catch {}
+            return;
+          }
+          forgetQueue.push(id);
+          enqueueForgetPump();
         };
         const deletePrompt = createDeletePrompt();
         const feedback = createFeedback();

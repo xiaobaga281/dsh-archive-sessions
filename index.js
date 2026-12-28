@@ -203,12 +203,12 @@ async function readOptionalText(file) {
 
 async function readDeleteMotion(file) {
   const text = await readOptionalText(file);
-  if (text === undefined) return 'stardust';
+  if (text === undefined) return 'none';
   try {
     const saved = JSON.parse(text);
-    return DELETE_MOTIONS.has(saved?.motion) ? saved.motion : 'stardust';
+    return DELETE_MOTIONS.has(saved?.motion) ? saved.motion : 'none';
   } catch {
-    return 'stardust';
+    return 'none';
   }
 }
 
@@ -779,7 +779,7 @@ async function performDelete(ctx, config, ids, options = {}) {
     if (!entry.ok && !stillQueued.has(entry.id)) continue;
     emitList.push(entry.id);
   }
-  removedPacerFor(ctx).emitBatch(emitList, { deferMs: shouldGate && emitList.length > 4 ? 220 : 0 });
+  removedPacerFor(ctx).emitBatch(emitList, { deferMs: emitList.length > 4 ? 220 : 0 });
   return {
     ok: mapped.every((entry) => entry.ok),
     freedBytes,
