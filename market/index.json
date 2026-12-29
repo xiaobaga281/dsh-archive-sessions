@@ -65,6 +65,15 @@
       },
       "versions": [
         {
+          "version": "1.2.42",
+          "publishTimestamp": 1798504732,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xiaobaga281/dsh-archive-sessions",
+            "commit": "4a60fe567c1184eb513b29ed9847aaf065dae7f0"
+          }
+        },
+        {
           "version": "1.2.41",
           "publishTimestamp": 1798454608,
           "source": {
