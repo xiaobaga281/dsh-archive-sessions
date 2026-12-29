@@ -52,7 +52,10 @@ test('the Stardust overlay and the ink it samples stay inside the scrolling pane
 
 test('the delete dialog prepares both exit motions while the user is reading it', async () => {
   assert.match(source, /function starWarmColor\(\)[\s\S]{0,240}?starColor\(probe\);/, 'the color parser and first canvas context are warmed off the click path');
-  assert.match(source, /try \{ starWarmColor\(\); starPrepareGl\(\); \} catch \(error\) \{\}/, 'startup warms the color context and shaders together');
+  assert.match(source, /if \(snap\.status !== 'ready' \|\| snap\.value !== 'stardust'\) return;/, 'WebGL warming only runs when the active preference is ready and set to stardust');
+  assert.match(source, /try \{ starWarmColor\(\); starPrepareGl\(\); \} catch \(error\) \{\}/, 'on-demand stardust warming initializes the color context and shaders together');
+  const prefetchBlock = source.slice(source.indexOf('const run = () => { void prefetchList(); }'), source.indexOf("'dsh-archive-sessions: list prefetch'"));
+  assert.doesNotMatch(prefetchBlock, /starPrepareGl/, 'startup list prefetch no longer creates a WebGL context unconditionally');
   assert.match(source, /if \(motion === 'stardust'\) starPrepareStardust\(table, ids\);\s*else shredPrepareShred\(table, ids\);/, 'the open dialog prewarms rows for the selected motion');
   assert.match(source, /function starTakePreparation\(table, ids\)[\s\S]{0,500}?starPreparedUsable\(cached, table, ids\)/, 'a completed stardust preparation is validated before reuse');
   assert.match(source, /function shredTakePreparation\(table, ids\)[\s\S]{0,900}?bounds\.right === prep\.bounds\.right && bounds\.bottom === prep\.bounds\.bottom/, 'a completed shred preparation checks the live layout before reuse');

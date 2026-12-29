@@ -490,7 +490,7 @@ function createClientDomSandbox(options = {}) {
       __ModuleLoader__: { load(def) { window._def = def; } },
     };
 
-    const makeTable = (rowCount, { rowHeight = 40, headHeight = 32, tableTop = 0, width = 800, scrollOffset = 0, withScroller = false } = {}) => {
+    const makeTable = (rowCount, { rowHeight = 40, headHeight = 32, tableTop = 0, width = 800, scrollOffset = 0, withScroller = false, reserveHeight = 76 } = {}) => {
       const bodyHeight = rowCount * rowHeight;
       const scrollBox = withScroller ? {
         parentElement: body,
@@ -510,7 +510,7 @@ function createClientDomSandbox(options = {}) {
       const currentTop = () => tableTop - (scrollBox ? scrollBox.scrollTop : scrollOffset);
       const reserveMessage = {
         style: makeStyle(),
-        getBoundingClientRect: () => ({ left: 0, top: 0, right: width, bottom: 76, width, height: 76 }),
+        getBoundingClientRect: () => ({ left: 0, top: 0, right: width, bottom: reserveHeight, width, height: reserveHeight }),
       };
       const reserve = { firstElementChild: reserveMessage, style: makeStyle() };
       const head = {
@@ -574,7 +574,7 @@ function createClientDomSandbox(options = {}) {
 
     const injected = source.replace(
       '    function num(value) {',
-      '    window.exercise = { starCaptureRow, starCreatePreparation, starTakePreparation, starCancelPrepared, runStardustExit, shredCreatePreparation, shredTakePreparation, shredCancelPrepared, runShredExit, SHRED, STARDUST, starSmoothstep, starEaseInOutCubic, shredFeed };\n    function num(value) {',
+      '    window.exercise = { starCaptureRow, starCreatePreparation, starTakePreparation, starCancelPrepared, runStardustExit, shredCreatePreparation, shredTakePreparation, shredCancelPrepared, runShredExit, SHRED, STARDUST, starSmoothstep, starEaseInOutCubic, starRowBackground, starResolveBackground, shredFeed };\n    function num(value) {',
     );
     const context = vm.createContext({
       URL,
@@ -648,7 +648,7 @@ test('runShredExit and shredCreatePreparation stay O(1) in getComputedStyle and 
   assert.ok(sb.counters.getComputedStyle <= 14, `expected O(1) getComputedStyle in runShredExit, got ${sb.counters.getComputedStyle}`);
 
   const stagger = Math.min(82, Math.max(54, 580 / 8));
-  const collapseStart = 120 + 7 * stagger + 640 - 60;
+  const collapseStart = 120 + 7 * stagger + 640;
   const collapseDur = 300;
 
   // During feed wave (no vertical collapse, off-screen rows remain untouched)
@@ -691,7 +691,7 @@ test('runShredExit handles alternating 300-row partial selection with untouched 
 
   const exitPromise = sb.api.runShredExit(table, selectedIds, new AbortController().signal);
   const stagger = Math.min(82, Math.max(54, 580 / 4));
-  const collapseStart = 120 + 3 * stagger + 640 - 60;
+  const collapseStart = 120 + 3 * stagger + 640;
   const collapseDur = 300;
   const end = collapseStart + collapseDur + 140;
 
@@ -1327,5 +1327,211 @@ test('motion none batch delete waits for modal exit frame before setItems and pa
   // Complete the post-Toast 180ms yield timer + rAF inside finally
   flushTimers(150);
   flushRaf();
+  await action;
+});
+
+test('sole archived session deletion never expands table body height downward (.sm-empty <= single .sm-row-body)', async () => {
+  const source = await fs.readFile(new URL('../client.js', import.meta.url), 'utf8');
+  const emptyRule = /\.sm-empty \{[^}]*padding:\s*(\d+(?:\.\d+)?)px\s+\d+px;[^}]*line-height:\s*(\d+(?:\.\d+)?)px;[^}]*border-top:\s*(\d+(?:\.\d+)?)px/.exec(source);
+  const rowRule = /\.sm-row \{[^}]*padding:\s*(\d+(?:\.\d+)?)px\s+\d+px;[^}]*border-top:\s*(\d+(?:\.\d+)?)px[^}]*line-height:\s*(\d+(?:\.\d+)?)px;/.exec(source);
+  const mainGapRule = /\.sm-cell-main \{[^}]*gap:\s*(\d+(?:\.\d+)?)px;/.exec(source);
+  assert.ok(emptyRule, '.sm-empty CSS metrics must exist');
+  assert.ok(rowRule, '.sm-row CSS metrics must exist');
+  assert.ok(mainGapRule, '.sm-cell-main gap metric must exist');
+
+  const emptyHeight = Number(emptyRule[3]) + 2 * Number(emptyRule[1]) + Number(emptyRule[2]);
+  const singleRowHeight = Number(rowRule[2]) + 2 * Number(rowRule[1]) + 2 * Number(rowRule[3]) + Number(mainGapRule[1]);
+  assert.ok(emptyHeight <= singleRowHeight, `expected .sm-empty (${emptyHeight}px) <= single row (${singleRowHeight}px)`);
+
+  // Check both runStardustExit and runShredExit never exceed initial single-row height during collapse
+  const attachInkCheckbox = (row, top) => {
+    row.querySelector = (sel) => (sel === '.sm-checkbox' ? {
+      checked: true,
+      indeterminate: false,
+      _computed: { backgroundColor: 'rgb(10, 10, 10)', borderTopColor: 'rgb(10, 10, 10)', borderTopWidth: '1px', borderTopLeftRadius: '4px', color: 'rgb(255, 255, 255)' },
+      getBoundingClientRect: () => ({ left: 4, top: top + 12, right: 20, bottom: top + 28, width: 16, height: 16 }),
+    } : null);
+  };
+  const bodyHeightOf = (row, reserve) => (row.style.height === '' ? singleRowHeight : parseFloat(row.style.height))
+    + (reserve.style.height === '' ? 0 : parseFloat(reserve.style.height));
+
+  // Stardust
+  {
+    const sb = await createClientDomSandbox({
+      innerHeight: 352,
+      onDraw(canvas, buf) {
+        const o = (4 * canvas.width + 4) * 4;
+        if (o + 3 < buf.length) { buf[o] = 10; buf[o + 1] = 10; buf[o + 2] = 10; buf[o + 3] = 255; }
+      },
+    });
+    const { table, rowNodes, reserve } = sb.makeTable(1, { rowHeight: singleRowHeight, headHeight: 32, tableTop: 0, reserveHeight: emptyHeight });
+    attachInkCheckbox(rowNodes[0], 32);
+    const exitPromise = sb.api.runStardustExit(table, [rowNodes[0].dataset.sessionId], new AbortController().signal);
+    sb.stepRaf(1);
+    sb.advanceBy(sb.api.STARDUST.hold + sb.api.STARDUST.dissolve);
+    let prevHeight = singleRowHeight;
+    for (let i = 0; i < 12; i += 1) {
+      sb.stepRaf(24);
+      const liveHeight = bodyHeightOf(rowNodes[0], reserve);
+      assert.ok(liveHeight <= singleRowHeight + 0.01, `stardust frame ${i} expanded downward: ${liveHeight} > ${singleRowHeight}`);
+      assert.ok(liveHeight <= prevHeight + 0.01, `stardust frame ${i} bounced upward: ${liveHeight} > ${prevHeight}`);
+      prevHeight = liveHeight;
+    }
+    await exitPromise;
+    assert.ok(Math.abs(parseFloat(reserve.style.height) - emptyHeight) < 0.05);
+  }
+
+  // Soft Shred
+  {
+    const sb = await createClientDomSandbox({ innerHeight: 352 });
+    const { table, rowNodes, reserve } = sb.makeTable(1, { rowHeight: singleRowHeight, headHeight: 32, tableTop: 0, reserveHeight: emptyHeight });
+    const exitPromise = sb.api.runShredExit(table, [rowNodes[0].dataset.sessionId], new AbortController().signal);
+    const collapseStart = 120 + 640;
+    sb.stepRaf(0);
+    sb.advanceBy(collapseStart - 30);
+    assert.equal(rowNodes[0].style.visibility, '', 'single row stays visible until slide finishes');
+    sb.advanceBy(30);
+    let prevHeight = singleRowHeight;
+    for (let i = 0; i < 16; i += 1) {
+      sb.stepRaf(24);
+      const liveHeight = bodyHeightOf(rowNodes[0], reserve);
+      assert.ok(liveHeight <= singleRowHeight + 0.01, `shred frame ${i} expanded downward: ${liveHeight} > ${singleRowHeight}`);
+      assert.ok(liveHeight <= prevHeight + 0.01, `shred frame ${i} bounced upward: ${liveHeight} > ${prevHeight}`);
+      prevHeight = liveHeight;
+    }
+    sb.advanceBy(300);
+    await exitPromise;
+    assert.ok(Math.abs(parseFloat(reserve.style.height) - emptyHeight) < 0.05);
+  }
+});
+
+test('starRowBackground fades translucent rows by alpha and starResolveBackground avoids white fallback on dark glass', async () => {
+  const sb = await createClientDomSandbox();
+  const makeNode = (styleObj = {}) => ({
+    style: { backgroundColor: '', borderTopColor: '' },
+    parentElement: null,
+    _computed: styleObj,
+  });
+  // Translucent dark-glass table with light foreground text -> dark base [18, 20, 26, 1]
+  const darkTable = makeNode({ backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(230, 235, 245)' });
+  const resolvedDark = sb.api.starResolveBackground(darkTable);
+  assert.deepEqual([...resolvedDark], [18, 20, 26, 1], 'translucent dark glass with light text resolves against dark base');
+
+  // Translucent row fades smoothly via rgba alpha to 0, never painting opaque rgb(tableBackground)
+  const rowNode = makeNode();
+  const row = {
+    node: rowNode,
+    rawBackground: [255, 255, 255, 0.08],
+    rawBorder: [255, 255, 255, 0.12],
+    background: [37, 39, 44, 1],
+    border: [47, 48, 54, 1],
+    tableBackground: [18, 20, 26, 1],
+    lastBackground: '',
+    lastBorder: '',
+  };
+  sb.api.starRowBackground(row, 1);
+  assert.equal(rowNode.style.backgroundColor, 'rgba(255,255,255,0.0800)');
+  assert.equal(rowNode.style.borderTopColor, 'rgba(255,255,255,0.1200)');
+  sb.api.starRowBackground(row, 0.5);
+  assert.equal(rowNode.style.backgroundColor, 'rgba(255,255,255,0.0400)');
+  assert.equal(rowNode.style.borderTopColor, 'rgba(255,255,255,0.0600)');
+  sb.api.starRowBackground(row, 0);
+  assert.equal(rowNode.style.backgroundColor, 'rgba(255,255,255,0.0000)');
+  assert.equal(rowNode.style.borderTopColor, 'rgba(255,255,255,0.0000)');
+});
+
+test('single-row motion none delete commits setItems immediately without waiting for MODAL_EXIT_MS', async () => {
+  const source = await fs.readFile(new URL('../client.js', import.meta.url), 'utf8');
+  const timers = new Map();
+  let nextTimer = 1;
+  let setItemsCalls = 0;
+  const deleteDef = deferred();
+
+  const stateCells = [];
+  let cursor = 0;
+  const mockRefs = [];
+  let refCursor = 0;
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    useState(initial) {
+      const i = cursor++;
+      if (!(i in stateCells)) stateCells[i] = typeof initial === 'function' ? initial() : initial;
+      return [stateCells[i], (v) => {
+        if (i === 0) setItemsCalls += 1;
+        stateCells[i] = typeof v === 'function' ? v(stateCells[i]) : v;
+      }];
+    },
+    useRef(initial) {
+      const i = refCursor++;
+      if (!mockRefs[i]) mockRefs[i] = { current: initial };
+      return mockRefs[i];
+    },
+    useMemo: (f) => f(),
+    useCallback: (f) => f,
+    useEffect() {},
+    useSyncExternalStore: (_sub, get) => get(),
+  };
+  const window = {
+    __ModuleLoader__: { load(def) { window._def = def; } },
+    matchMedia: () => ({ matches: false }),
+    localStorage: { getItem: () => null, setItem() {} },
+    requestIdleCallback: () => 1,
+    cancelIdleCallback() {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+  };
+  vm.runInNewContext(source, {
+    window,
+    document: { baseURI: 'http://example.invalid/', hidden: false, createElement: () => ({ dataset: {} }), head: { appendChild() {} } },
+    URL,
+    AbortController,
+    console,
+    performance: { now: () => 1000 },
+    setTimeout: (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; },
+    clearTimeout: (id) => { timers.delete(id); },
+    fetch: () => deleteDef.promise,
+  });
+
+  let pageSlot;
+  const plugin = window._def.factory(() => react);
+  plugin.apply({
+    effect: (fn, label) => (label.endsWith(': styles') || label.endsWith(': list prefetch') ? undefined : fn()),
+    locale: { register() {}, bind: () => (k) => k, getLocale: () => ({ active: 'zh' }) },
+    contextMenus: { register() {} },
+    uiWorkspace: { startSession() {} },
+    sessions: { list: { getSnapshot: () => ({ byId: {} }) }, refresh: async () => {}, handleSessionRemoved() {} },
+    slots: {
+      inject: (_n, fn) => fn(),
+      register: (spec, render) => { if (spec.name === 'settings.section') pageSlot = render; },
+    },
+  });
+  const pageNode = pageSlot();
+  const renderPage = () => {
+    cursor = 0; refCursor = 0;
+    const tree = pageNode.type(pageNode.props);
+    const nodes = [];
+    const walk = (n) => {
+      if (Array.isArray(n)) { for (const c of n) walk(c); return; }
+      if (!n || typeof n !== 'object') return;
+      nodes.push(n);
+      for (const c of n.children || []) walk(c);
+    };
+    walk(tree);
+    return nodes.find((n) => n.type?.name === 'DeleteDialog');
+  };
+  renderPage();
+  stateCells[0] = [{ id: 'solo', archived: true, bytes: 10 }];
+  stateCells[5] = new Set(['solo']);
+  mockRefs[2].current = { querySelectorAll: () => [] };
+
+  const dlg = renderPage();
+  const action = dlg.props.onConfirm();
+  deleteDef.resolve({ ok: true, json: async () => ({ ok: true, freedBytes: 10, warnings: [], results: [{ id: 'solo', ok: true }] }) });
+  await tick();
+  await tick();
+
+  assert.equal(setItemsCalls, 1, 'single-row none delete commits setItems immediately behind fading modal');
+  assert.equal(stateCells[0].length, 0);
+  assert.equal([...timers.values()].filter((t) => t.ms >= 150).length, 0, 'no post-modal hold timer scheduled for <= 4 rows');
   await action;
 });

@@ -208,6 +208,7 @@ test('registered routes declare required authentication', async () => {
     '/session-manager/delete',
     '/session-manager/delete-animation',
     '/session-manager/list',
+    '/session-manager/preview',
     '/session-manager/restore',
   ]);
   for (const route of routes.values()) {

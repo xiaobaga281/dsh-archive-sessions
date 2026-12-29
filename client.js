@@ -136,6 +136,15 @@ window.__ModuleLoader__.load({
         reasonInvalid: '无效的会话 ID',
         reasonDeleteFailed: '删除未完成，文件可能被占用，请稍后重试',
         reasonStateFailed: '删除记录读写失败，请检查磁盘权限后重试',
+        previewMessages: '{n} 条消息',
+        previewFirst: '首条',
+        previewLast: '最新',
+        previewImage: '[图片]',
+        previewEmpty: '无消息内容',
+        previewLoading: '加载中…',
+        previewFailed: '读取失败',
+        previewRestart: '请重启 DSH 后重试',
+        previewClose: '关闭',
       },
       en: {
         deleteMotionTitle: 'Delete animation',
@@ -187,6 +196,15 @@ window.__ModuleLoader__.load({
         reasonInvalid: 'invalid session id',
         reasonDeleteFailed: 'delete did not finish; files may be in use — retry shortly',
         reasonStateFailed: 'could not write deletion state — check disk permissions and retry',
+        previewMessages: '{n} messages',
+        previewFirst: 'First',
+        previewLast: 'Latest',
+        previewImage: '[Image]',
+        previewEmpty: 'No messages',
+        previewLoading: 'Loading…',
+        previewFailed: 'Load failed',
+        previewRestart: 'Restart DSH to load preview',
+        previewClose: 'Close',
       },
     };
 
@@ -272,8 +290,11 @@ window.__ModuleLoader__.load({
 .sm-modal-root[data-state='closing'] .sm-modal { animation-name: sm-modal-exit; animation-fill-mode: forwards; }
 .sm-modal-root[data-state='closing'] .sm-modal-mask::after,
 .sm-modal-root[data-state='closing'] .sm-modal { will-change: opacity; }
+.sm-modal-mask { animation: sm-modal-enter var(--ds-transition-duration, .2s) var(--ds-ease-in-out, ease); }
+.sm-modal-root[data-state='closing'] .sm-modal-mask { animation-name: sm-modal-exit; animation-fill-mode: forwards; will-change: opacity; }
 @keyframes sm-modal-exit { from { opacity: 1 } to { opacity: 0 } }
 @media (prefers-reduced-motion: reduce) { .sm-modal, .sm-modal-mask::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sm-modal-mask { animation: none; } }
 .sm-table { border: 0.5px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l4)); border-radius: var(--dsw-radius-xl) !important; background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2)); overflow: hidden; animation: sm-table-in .16s ease-out; }
 @keyframes sm-table-in { from { opacity: 0 } to { opacity: 1 } }
 .sm-row { display: grid; grid-template-columns: 24px minmax(0, 2fr) minmax(0, 1.55fr) minmax(112px, max-content) minmax(72px, max-content); align-items: center; gap: 10px; padding: 10px 16px; border-top: 0.5px solid var(--dsw-alias-border-l2); font-size: 13px; line-height: 20px; }
@@ -284,7 +305,24 @@ window.__ModuleLoader__.load({
 .sm-exit-reserve { position: relative; height: 0; pointer-events: none; }
 .sm-exit-reserve > .sm-empty { position: absolute; left: 0; right: 0; top: 0; opacity: 0; }
 .sm-cell-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.sm-session-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sm-session-title { display: block; width: 100%; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 500; line-height: 20px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.sm-session-title:hover { color: var(--dsw-alias-state-business-primary); background: transparent; }
+.sm-session-title:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; border-radius: 3px; }
+.sm-session-title-track { display: inline; }
+.sm-session-title[data-marquee='true'] { text-overflow: clip; -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 16px), transparent); mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 16px), transparent); }
+.sm-session-title[data-marquee='true'] .sm-session-title-track { display: inline-block; will-change: transform; animation: sm-title-marquee var(--sm-marquee-dur, 4s) ease-in-out .18s infinite alternate; }
+@keyframes sm-title-marquee {
+  0%, 14% { transform: translate3d(0, 0, 0); }
+  86%, 100% { transform: translate3d(var(--sm-marquee-shift, 0px), 0, 0); }
+}
+.sm-modal-preview { width: min(520px, 100%); gap: 12px; padding-bottom: 20px; }
+.sm-modal-preview .sm-modal-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-preview-meta { padding: 0 24px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.sm-preview-body { display: flex; flex-direction: column; gap: 10px; max-height: 52vh; overflow-y: auto; padding: 0 24px; }
+.sm-preview-card { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--dsw-radius-md, 8px); border: 0.5px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }
+.sm-preview-tag { font-size: 11px; font-weight: 500; line-height: 16px; color: var(--dsw-alias-label-tertiary); }
+.sm-preview-text { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sm-preview-empty { padding: 16px 0; text-align: center; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-tertiary); }
 .sm-session-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .sm-session-id { font-size: 11px; color: var(--dsw-alias-label-tertiary); font-family: ui-monospace, Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .sm-cell-path, .sm-cell-date { font-size: 12px; color: var(--dsw-alias-label-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -294,7 +332,7 @@ window.__ModuleLoader__.load({
 .sm-sort-icon { flex: none; width: 12px; height: 12px; color: var(--dsw-alias-label-tertiary); opacity: .38; transition: transform .15s ease, opacity .15s ease, color .15s ease; }
 .sm-sort[data-active='true'] .sm-sort-icon { opacity: .9; color: var(--dsw-alias-label-primary); }
 .sm-sort[data-dir='asc'] .sm-sort-icon { transform: rotate(180deg); }
-.sm-empty { padding: 28px 16px; text-align: center; color: var(--dsw-alias-label-tertiary); font-size: 13px; line-height: 20px; border-top: 0.5px solid var(--dsw-alias-border-l2); border-radius: 0; }
+.sm-empty { padding: 20px 16px; text-align: center; color: var(--dsw-alias-label-tertiary); font-size: 13px; line-height: 20px; border-top: 0.5px solid var(--dsw-alias-border-l2); border-radius: 0; }
 .sm-checkbox { appearance: none; -webkit-appearance: none; box-sizing: border-box; display: grid; place-items: center; flex: none; width: 16px; height: 16px; margin: 0; padding: 0; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: var(--dsw-radius-xs); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary-foreground); cursor: pointer; transition: background-color .12s ease, border-color .12s ease, opacity .12s ease; }
 .sm-checkbox:hover:not(:disabled) { border-color: var(--dsw-alias-label-tertiary); }
 .sm-checkbox:checked, .sm-checkbox:indeterminate { background: var(--dsw-alias-button-primary-fill); border-color: var(--dsw-alias-button-primary-fill); }
@@ -306,6 +344,7 @@ window.__ModuleLoader__.load({
 .sm-checkbox:disabled { opacity: 0.5; cursor: default; }
 @media (forced-colors: active) { .sm-checkbox { appearance: auto; } .sm-checkbox::before, .sm-checkbox::after { display: none !important; } }
 @media (prefers-reduced-motion: reduce) { .sm-checkbox, .sm-checkbox::before, .sm-checkbox::after, .sm-sort-icon { transition: none; } .sm-table { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sm-session-title[data-marquee='true'] { text-overflow: ellipsis; -webkit-mask-image: none; mask-image: none; } .sm-session-title[data-marquee='true'] .sm-session-title-track { animation: none; } }
 `;
 
     function apiUrl(routePath) {
@@ -532,13 +571,19 @@ window.__ModuleLoader__.load({
 
     function starResolveBackground(element, styleCache) {
       const layers = [];
+      let opaque = false;
       for (let node = element; node; node = node.parentElement) {
         const cs = styleFor(styleCache, node);
         const color = starColor(cs.backgroundColor);
         if (color[3] > 0) layers.push(color);
-        if (color[3] >= 0.999) break;
+        if (color[3] >= 0.999) { opaque = true; break; }
       }
       let result = [255, 255, 255, 1];
+      if (!opaque && element) {
+        const fg = starColor(styleFor(styleCache, element).color);
+        const fgLum = 0.2126 * fg[0] + 0.7152 * fg[1] + 0.0722 * fg[2];
+        if (fg[3] > 0 && fgLum > 145) result = [18, 20, 26, 1];
+      }
       for (let i = layers.length - 1; i >= 0; i--) result = starComposite(layers[i], result);
       return result;
     }
@@ -1263,18 +1308,18 @@ window.__ModuleLoader__.load({
 
     function starRowBackground(row, bgAlpha) {
       const a = starClamp01(bgAlpha);
-      const r = Math.round(row.background[0] * a + row.tableBackground[0] * (1 - a));
-      const g = Math.round(row.background[1] * a + row.tableBackground[1] * (1 - a));
-      const b = Math.round(row.background[2] * a + row.tableBackground[2] * (1 - a));
-      const bg = 'rgb(' + r + ',' + g + ',' + b + ')';
+      const rawBg = row.rawBackground;
+      const bg = rawBg && rawBg[3] > 0
+        ? 'rgba(' + Math.round(rawBg[0]) + ',' + Math.round(rawBg[1]) + ',' + Math.round(rawBg[2]) + ',' + (rawBg[3] * a).toFixed(4) + ')'
+        : 'transparent';
       if (row.lastBackground !== bg) {
         row.node.style.backgroundColor = bg;
         row.lastBackground = bg;
       }
-      const br = Math.round(row.border[0] * a + row.tableBackground[0] * (1 - a));
-      const bgc = Math.round(row.border[1] * a + row.tableBackground[1] * (1 - a));
-      const bb = Math.round(row.border[2] * a + row.tableBackground[2] * (1 - a));
-      const border = 'rgb(' + br + ',' + bgc + ',' + bb + ')';
+      const rawBorder = row.rawBorder;
+      const border = rawBorder && rawBorder[3] > 0
+        ? 'rgba(' + Math.round(rawBorder[0]) + ',' + Math.round(rawBorder[1]) + ',' + Math.round(rawBorder[2]) + ',' + (rawBorder[3] * a).toFixed(4) + ')'
+        : 'transparent';
       if (row.lastBorder !== border) {
         row.node.style.borderTopColor = border;
         row.lastBorder = border;
@@ -1671,8 +1716,10 @@ window.__ModuleLoader__.load({
 
     function starEntryFromRow(node, rect, styleCache, tableBackground) {
       const style = styleFor(styleCache, node);
-      const background = starComposite(starColor(style.backgroundColor), tableBackground);
-      const border = starComposite(starColor(style.borderTopColor), background);
+      const rawBackground = starColor(style.backgroundColor);
+      const rawBorder = starColor(style.borderTopColor);
+      const background = starComposite(rawBackground, tableBackground);
+      const border = starComposite(rawBorder, background);
       const originX = Math.floor(rect.left);
       const originY = Math.floor(rect.top);
       return {
@@ -1682,6 +1729,8 @@ window.__ModuleLoader__.load({
         originY: originY,
         sampleWidth: Math.ceil(rect.right) - originX,
         sampleHeight: Math.ceil(rect.bottom) - originY,
+        rawBackground: rawBackground,
+        rawBorder: rawBorder,
         background: background,
         border: border,
         paddingTop: parseFloat(style.paddingTop) || 0,
@@ -1776,6 +1825,7 @@ window.__ModuleLoader__.load({
         const { view, tableBackground, palette, canvasLeft, canvasTop, width, height } = prep;
         const rows = prep.entries.filter((entry) => entry.particles).map((entry) => ({
           node: entry.node, height: entry.rect.height, localX: entry.originX - canvasLeft, localY: entry.originY - canvasTop,
+          rawBackground: entry.rawBackground, rawBorder: entry.rawBorder,
           background: entry.background, border: entry.border, tableBackground,
           paddingTop: entry.paddingTop, paddingBottom: entry.paddingBottom, borderWidth: entry.borderWidth,
           savedStyle: entry.savedStyle, particles: entry.particles,
@@ -2324,7 +2374,7 @@ window.__ModuleLoader__.load({
       } = classifyExitRows(nodes, wanted, featureNodeSet, null, view, featuresTotalHeight);
       const last = features[features.length - 1];
       const lastFeedEnd = last.at + feedDur;
-      const collapseStart = lastFeedEnd - 60;
+      const collapseStart = lastFeedEnd;
       const collapseDur = 300;
       const end = collapseStart + collapseDur + 140;
       const reserve = totalSelectedCount === nodes.length ? table.querySelector('.sm-exit-reserve') : null;
@@ -2759,6 +2809,81 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'sm-modal-btn sm-modal-btn-outline sm-modal-btn-danger', disabled: view.busy, onClick: () => { if (!closing) onConfirm(); } }, t('confirm')))));
     }
 
+    function PreviewDialog({ open = true, t, preview, onClose }) {
+      const last = React.useRef(null);
+      React.useEffect(() => {
+        if (open && preview) last.current = preview;
+      }, [open, preview]);
+      React.useEffect(() => {
+        if (!open || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined;
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+      }, [open, onClose]);
+      const presence = useDialogPresence(open);
+      if (!presence.mounted) return null;
+      const closing = presence.closing;
+      const view = closing && last.current ? last.current : preview;
+      if (!view) return null;
+      const data = view.data;
+      const metaParts = [];
+      if (view.status === 'ready' && data && data.messageCount > 0) {
+        metaParts.push(t('previewMessages').replace('{n}', String(data.messageCount)));
+      }
+      if (view.size) metaParts.push(view.size);
+      if (view.created) metaParts.push(view.created);
+      const formatMessage = (msg) => {
+        if (!msg) return '';
+        if (msg.text && msg.hasImage) return `${msg.text}\n${t('previewImage')}`;
+        if (msg.hasImage) return t('previewImage');
+        return msg.text || '';
+      };
+      const cards = [];
+      if (view.status === 'ready' && data) {
+        if (data.firstUser) {
+          cards.push(h('div', { className: 'sm-preview-card', key: 'first' },
+            h('div', { className: 'sm-preview-tag' }, t('previewFirst')),
+            h('p', { className: 'sm-preview-text' }, formatMessage(data.firstUser))));
+        }
+        if (data.lastMessage) {
+          cards.push(h('div', { className: 'sm-preview-card', key: 'last' },
+            h('div', { className: 'sm-preview-tag' }, t('previewLast')),
+            h('p', { className: 'sm-preview-text' }, formatMessage(data.lastMessage))));
+        }
+      }
+      return h('div', { className: 'sm-modal-root', role: 'presentation', 'data-state': closing ? 'closing' : 'open' },
+        h('div', {
+          className: 'sm-modal-mask', 'aria-hidden': 'true',
+          onClick: () => { if (!closing) onClose(); },
+        }),
+        h('div', {
+          className: 'sm-modal sm-modal-preview', role: 'dialog', 'aria-modal': 'true', 'aria-label': view.title, tabIndex: -1,
+        },
+          h('div', { className: 'sm-modal-content' },
+            h('div', { className: 'sm-modal-header' },
+              h('h2', { className: 'sm-modal-title', title: view.title }, view.title),
+              h('button', { type: 'button', className: 'sm-modal-close', 'aria-label': t('previewClose'), onClick: () => { if (!closing) onClose(); } },
+                h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', 'aria-hidden': true },
+                  h('path', { d: 'M3.2 3.2l9.6 9.6M12.8 3.2l-9.6 9.6' })))),
+            metaParts.length > 0 ? h('div', { className: 'sm-preview-meta' }, metaParts.join(' · ')) : null),
+          h('div', { className: 'sm-preview-body' },
+            view.status === 'loading'
+              ? h('div', { className: 'sm-preview-empty', role: 'status' }, t('previewLoading'))
+              : view.status === 'error'
+                ? h('div', { className: 'sm-preview-empty', role: 'alert' },
+                    view.error === 'HTTP 404'
+                      ? t('previewRestart')
+                      : (view.error ? `${t('previewFailed')} (${view.error})` : t('previewFailed')))
+                : cards.length > 0
+                  ? cards
+                  : h('div', { className: 'sm-preview-empty' }, t('previewEmpty')))));
+    }
+
     function createStore(initial) {
       let current = initial;
       const listeners = new Set();
@@ -2878,7 +3003,29 @@ window.__ModuleLoader__.load({
       ]);
     }
 
-    function buildSessionRow(item, checked, title, created, size, onToggle) {
+    const previewCache = new Map();
+
+    function startTitleMarquee(event) {
+      if (prefersReducedMotion()) return;
+      const el = event?.currentTarget;
+      if (!el || typeof el.scrollWidth !== 'number' || typeof el.clientWidth !== 'number') return;
+      const overflow = Math.ceil(el.scrollWidth - el.clientWidth);
+      if (overflow <= 2) return;
+      const duration = Math.min(12, Math.max(2.2, (overflow + 40) / 38));
+      el.style?.setProperty?.('--sm-marquee-shift', `-${overflow + 8}px`);
+      el.style?.setProperty?.('--sm-marquee-dur', `${duration.toFixed(2)}s`);
+      if (el.dataset) el.dataset.marquee = 'true';
+    }
+
+    function stopTitleMarquee(event) {
+      const el = event?.currentTarget;
+      if (!el) return;
+      if (el.dataset) delete el.dataset.marquee;
+      el.style?.removeProperty?.('--sm-marquee-shift');
+      el.style?.removeProperty?.('--sm-marquee-dur');
+    }
+
+    function buildSessionRow(item, checked, title, created, size, onToggle, onPreview) {
       return h('div', {
         key: item.id, className: 'sm-row sm-row-body', role: 'row',
         'data-session-id': item.id, 'data-selected': checked ? '' : undefined,
@@ -2886,7 +3033,11 @@ window.__ModuleLoader__.load({
         h('div', { role: 'cell' },
           h('input', { className: 'sm-checkbox', type: 'checkbox', 'aria-label': title, checked, onChange: () => onToggle(item.id) })),
         h('div', { role: 'cell', className: 'sm-cell-main' },
-          h('div', { className: 'sm-session-title', title }, title),
+          h('button', {
+            type: 'button', className: 'sm-session-title',
+            onMouseEnter: startTitleMarquee, onMouseLeave: stopTitleMarquee, onBlur: stopTitleMarquee,
+            onClick: () => onPreview?.(item, title, created, size),
+          }, h('span', { className: 'sm-session-title-track' }, title)),
           h('div', { className: 'sm-session-line' }, h('span', { className: 'sm-session-id', title: item.id }, item.id))),
         h('div', { role: 'cell', className: 'sm-cell-path', title: item.cwd ?? undefined }, item.cwd ?? '—'),
         h('div', { role: 'cell', className: 'sm-cell-date', title: created }, created),
@@ -2915,6 +3066,34 @@ window.__ModuleLoader__.load({
       const rowCacheRef = React.useRef(null);
       if (!rowCacheRef.current) rowCacheRef.current = new Map();
       const [refreshFeedback, setRefreshFeedback] = React.useState(false);
+      const [preview, setPreview] = React.useState(null);
+      const previewSeq = React.useRef(0);
+
+      const closePreview = React.useCallback(() => {
+        previewSeq.current += 1;
+        setPreview(null);
+      }, []);
+
+      const openPreview = React.useCallback((item, title, created, size) => {
+        const key = `${item.id}:${item.bytes ?? 0}`;
+        const cached = previewCache.get(key);
+        const seq = ++previewSeq.current;
+        if (cached) {
+          setPreview({ id: item.id, title, created, size, status: 'ready', data: cached });
+          return;
+        }
+        setPreview({ id: item.id, title, created, size, status: 'loading', data: null });
+        postBody('/session-manager/preview', { id: item.id }).then((data) => {
+          if (previewCache.size >= 64) previewCache.delete(previewCache.keys().next().value);
+          previewCache.set(key, data);
+          if (!aliveRef.current || previewSeq.current !== seq) return;
+          setPreview({ id: item.id, title, created, size, status: 'ready', data });
+        }).catch((error) => {
+          console.warn('dsh-archive-sessions: preview failed', error);
+          if (!aliveRef.current || previewSeq.current !== seq) return;
+          setPreview({ id: item.id, title, created, size, status: 'error', error: String(error?.message ?? ''), data: null });
+        });
+      }, []);
 
       React.useEffect(() => {
         viewState.sort = sort;
@@ -3171,7 +3350,7 @@ window.__ModuleLoader__.load({
             const removed = resultNotice.removed;
             if (exitController && exitIds.some((id) => !removed.has(id))) exitController.abort();
             if (exitPromise) await exitPromise;
-            else if (route === 'delete' && removed.size > 0 && actionStart > 0) {
+            else if (route === 'delete' && removed.size > 4 && actionStart > 0) {
               const remainModal = Math.max(0, MODAL_EXIT_MS + 16 - (performance.now() - actionStart));
               await waitSmoothFrame(remainModal);
             }
@@ -3180,6 +3359,14 @@ window.__ModuleLoader__.load({
             }
             if (!aliveRef.current) return;
             if (route === 'delete' && removed.size > 0) {
+              setItems((prev) => prev.filter((item) => !removed.has(item.id)));
+              listCache.items = listCache.items.filter((item) => !removed.has(item.id));
+              persistListCacheLater();
+              setSelected((prev) => {
+                const next = new Set([...prev].filter((id) => !removed.has(id)));
+                return next.size === prev.size ? prev : next;
+              });
+            } else if (route === 'restore' && removed.size > 0) {
               setItems((prev) => prev.filter((item) => !removed.has(item.id)));
               listCache.items = listCache.items.filter((item) => !removed.has(item.id));
               persistListCacheLater();
@@ -3198,11 +3385,17 @@ window.__ModuleLoader__.load({
           } finally {
             pendingDeleteGate = null;
             releaseGate();
-            if (route === 'delete' && ids.length > 4 && aliveRef.current) {
+            if ((route === 'delete' || route === 'restore') && ids.length > 4 && aliveRef.current) {
               await waitSmoothFrame(180);
             }
             const pageRefresh = refresh({ silent: true });
             if (route === 'delete') {
+              try {
+                await refreshSessions();
+              } catch (error) {
+                console.warn('dsh-archive-sessions: sidebar refresh failed', error);
+              }
+            } else if (route === 'restore') {
               try {
                 await refreshSessions();
               } catch (error) {
@@ -3290,7 +3483,7 @@ window.__ModuleLoader__.load({
         if (!cached || cached.item !== item || cached.checked !== checked ||
             cached.created !== entry.created || cached.title !== entry.title || cached.size !== entry.size) {
           cached = { item, checked, title: entry.title, created: entry.created, size: entry.size,
-            node: buildSessionRow(item, checked, entry.title, entry.created, entry.size, toggle) };
+            node: buildSessionRow(item, checked, entry.title, entry.created, entry.size, toggle, openPreview) };
           rowCache.set(item.id, cached);
         }
         return cached.node;
@@ -3317,7 +3510,9 @@ window.__ModuleLoader__.load({
           h('div', {}, h('div', { className: 'sm-title' }, t('nav')), h('div', { className: 'sm-desc' }, t('desc')))),
         h('span', { className: 'sm-refresh-announcement', role: 'status' }, loading ? t('loading') : ''),
         loadError ? h('div', { className: 'sm-status sm-status-error', role: 'status' }, `${t('loadFailed')}${loadError}`) : null,
-        toolbar, confirmBar, body);
+        toolbar, confirmBar,
+        h(PreviewDialog, { open: preview !== null, t, preview, onClose: closePreview }),
+        body);
     }
 
     function NavIcon({ size = 16, active = false }) {
@@ -3484,11 +3679,7 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'sm-motion-caption' }, t('archiveListLocation'))
           : null)), 'dsh-archive-sessions: component detail');
         ctx.effect(() => {
-          const run = () => {
-            void prefetchList();
-            if (typeof document === 'undefined') return;
-            setTimeout(() => { try { starWarmColor(); starPrepareGl(); } catch (error) {} }, 50);
-          };
+          const run = () => { void prefetchList(); };
           if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
             const id = window.requestIdleCallback(run, { timeout: 2000 });
             return () => { try { window.cancelIdleCallback?.(id); } catch {} };
@@ -3497,6 +3688,28 @@ window.__ModuleLoader__.load({
           const id = setTimeout(run, 150);
           return () => clearTimeout(id);
         }, 'dsh-archive-sessions: list prefetch');
+        ctx.effect(() => {
+          let warmTimer = 0;
+          let warmed = false;
+          const maybeWarm = () => {
+            if (warmed || warmTimer || typeof document === 'undefined' || prefersReducedMotion()) return;
+            const snap = deleteMotionPreference.getSnapshot();
+            if (snap.status !== 'ready' || snap.value !== 'stardust') return;
+            warmTimer = setTimeout(() => {
+              warmTimer = 0;
+              if (warmed) return;
+              warmed = true;
+              try { starWarmColor(); starPrepareGl(); } catch (error) {}
+            }, 50);
+          };
+          maybeWarm();
+          const unsubscribe = deleteMotionPreference.subscribe(maybeWarm);
+          return () => {
+            unsubscribe();
+            if (warmTimer) clearTimeout(warmTimer);
+            warmTimer = 0;
+          };
+        }, 'dsh-archive-sessions: stardust warm');
         ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
           id: SECTION_ID,

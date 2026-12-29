@@ -1,6 +1,13 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
+import zlib from 'node:zlib';
+
+const zstdDecompressAsync = typeof zlib.zstdDecompress === 'function' ? promisify(zlib.zstdDecompress) : null;
+const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
+const MAX_PREVIEW_FILE_BYTES = 32 * 1024 * 1024;
+const MAX_PREVIEW_CHARS = 360;
 
 export const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -317,6 +324,7 @@ function mountRoutes(ctx, config, options = {}) {
   const endpoints = [
     { method: 'GET', path: '/session-manager/list', run: () => handleList(ctx, config) },
     { method: ['GET', 'POST'], path: '/session-manager/delete-animation', raw: (request) => routeDeleteMotion(ctx, config, request) },
+    { method: 'POST', path: '/session-manager/preview', raw: (request) => routePreview(ctx, config, request) },
     { method: 'POST', path: '/session-manager/restore', run: (ids) => handleRestore(ctx, config, ids) },
     { method: 'POST', path: '/session-manager/delete', raw: async (request) => {
       const releaseToken = request.headers?.['x-session-manager-gate-release'];
@@ -916,6 +924,156 @@ export async function dropArchiveEntry(ctx, id) {
   return true;
 }
 
+function extractContentText(content) {
+  if (typeof content === 'string') return { text: content, hasImage: false };
+  if (!Array.isArray(content)) return { text: '', hasImage: false };
+  const parts = [];
+  let hasImage = false;
+  for (const part of content) {
+    if (part === null || typeof part !== 'object') continue;
+    if (part.type === 'text' && typeof part.text === 'string' && part.text.trim().length > 0) {
+      parts.push(part.text);
+    } else if (part.type === 'image') {
+      hasImage = true;
+    }
+  }
+  return { text: parts.join('\n'), hasImage };
+}
+
+function trimPreviewText(text) {
+  const normalized = String(text ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  if (normalized.length <= MAX_PREVIEW_CHARS) return normalized;
+  return normalized.slice(0, MAX_PREVIEW_CHARS - 1).trimEnd() + '…';
+}
+
+export function parseSessionPreviewLines(lines) {
+  let messageCount = 0;
+  let firstUser = null;
+  let firstUserSeq = -1;
+  let lastMessage = null;
+  let lastSeq = -1;
+  for (const line of lines) {
+    if (!line || (!line.includes('"user/message"') && !line.includes('"assistant/message"') && !line.includes('"role"'))) continue;
+    let entry;
+    try { entry = JSON.parse(line); } catch { continue; }
+    if (entry === null || typeof entry !== 'object') continue;
+    let role = null;
+    let content;
+    if (entry.type === 'user/message') {
+      const kind = entry.data?.source?.kind;
+      if (kind !== undefined && kind !== 'user') continue;
+      role = 'user';
+      content = entry.data?.content;
+    } else if (entry.type === 'assistant/message') {
+      role = 'assistant';
+      content = entry.data?.message?.content;
+    } else if (entry.role === 'user' || entry.role === 'assistant') {
+      role = entry.role;
+      content = entry.content;
+    } else if (entry.message?.role === 'user' || entry.message?.role === 'assistant') {
+      role = entry.message.role;
+      content = entry.message.content;
+    }
+    if (role === null) continue;
+    const { text: rawText, hasImage } = extractContentText(content);
+    const text = trimPreviewText(rawText);
+    if (text.length === 0 && !hasImage) continue;
+    const seq = messageCount++;
+    const message = { role, text, hasImage };
+    if (role === 'user' && firstUser === null) {
+      firstUser = message;
+      firstUserSeq = seq;
+    }
+    lastMessage = message;
+    lastSeq = seq;
+  }
+  if (messageCount <= 1 || lastSeq === firstUserSeq) lastMessage = null;
+  return { messageCount, firstUser, lastMessage };
+}
+
+async function decompressMultiFrameZstd(buf) {
+  if (!zstdDecompressAsync || buf.length === 0) return '';
+  const offsets = [];
+  let cursor = 0;
+  while ((cursor = buf.indexOf(ZSTD_MAGIC, cursor)) !== -1) {
+    offsets.push(cursor);
+    cursor += ZSTD_MAGIC.length;
+  }
+  if (offsets.length === 0) {
+    try { return (await zstdDecompressAsync(buf)).toString('utf8'); } catch { return ''; }
+  }
+  const chunks = [];
+  let startIdx = 0;
+  while (startIdx < offsets.length) {
+    const start = offsets[startIdx];
+    let decompressed = null;
+    let nextIdx = startIdx + 1;
+    while (nextIdx <= offsets.length) {
+      const end = nextIdx < offsets.length ? offsets[nextIdx] : buf.length;
+      try {
+        decompressed = await zstdDecompressAsync(buf.subarray(start, end));
+        break;
+      } catch {
+        nextIdx += 1;
+      }
+    }
+    if (decompressed !== null) chunks.push(decompressed.toString('utf8'));
+    startIdx = decompressed !== null ? nextIdx : startIdx + 1;
+  }
+  return chunks.join('\n');
+}
+
+async function findSessionLogFile(dir) {
+  const entries = (await listDirectory(dir)).filter((entry) => entry.isFile()).map((entry) => entry.name);
+  if (entries.includes('session.v4.jsonl.zstd')) return path.join(dir, 'session.v4.jsonl.zstd');
+  const zstd = entries.find((name) => name.endsWith('.jsonl.zstd'));
+  if (zstd) return path.join(dir, zstd);
+  const jsonl = entries.find((name) => name.endsWith('.jsonl'));
+  if (jsonl) return path.join(dir, jsonl);
+  if (entries.includes('session.log')) return path.join(dir, 'session.log');
+  const log = entries.find((name) => name.endsWith('.log'));
+  return log ? path.join(dir, log) : undefined;
+}
+
+export async function extractSessionPreview(filePath) {
+  const empty = { messageCount: 0, firstUser: null, lastMessage: null };
+  let info;
+  try { info = await fs.stat(filePath); } catch { return empty; }
+  if (!info.isFile() || info.size === 0 || info.size > MAX_PREVIEW_FILE_BYTES) return empty;
+  let buf;
+  try { buf = await fs.readFile(filePath); } catch { return empty; }
+  const text = filePath.endsWith('.zstd')
+    ? await decompressMultiFrameZstd(buf)
+    : buf.toString('utf8');
+  if (text.length === 0) return empty;
+  return parseSessionPreviewLines(text.split(/\r?\n/));
+}
+
+async function routePreview(ctx, config, request) {
+  let body;
+  try { body = await readJsonBody(request, 1024); } catch {
+    return { status: 400, payload: { ok: false, error: 'invalid-session-id' } };
+  }
+  if (!body || typeof body !== 'object' || typeof body.id !== 'string' || !SAFE_ID.test(body.id)) {
+    return { status: 400, payload: { ok: false, error: 'invalid-session-id' } };
+  }
+  const file = tombstonePath(ctx, config);
+  const pending = new Set(await readTombstones(file));
+  if (pending.has(body.id) || knownDeletedFor(file).has(body.id)) {
+    return { status: 404, payload: { ok: false, error: 'session-not-found' } };
+  }
+  const dir = await findSessionDirectory(persistenceSessionsRoot(ctx, config), body.id);
+  const logFile = dir === undefined ? undefined : await findSessionLogFile(dir);
+  if (logFile === undefined) {
+    return { payload: { ok: true, id: body.id, messageCount: 0, firstUser: null, lastMessage: null } };
+  }
+  const preview = await extractSessionPreview(logFile);
+  return { payload: { ok: true, id: body.id, ...preview } };
+}
+
 export async function handleRestore(ctx, config, ids) {
   const file = tombstonePath(ctx, config);
   return serializeDeleteWork(file, async () => {
@@ -926,10 +1084,34 @@ export async function handleRestore(ctx, config, ids) {
     } catch {
       pending = new Set(knownDeletedFor(file));
     }
-    const { results } = await handleEach(ids, async (id) => {
-      if (pending.has(id) || knownDeletedFor(file).has(id)) throw fail('session-deleted');
-      await ctx.workspaceRegistry.unarchiveSession(id);
+    const input = Array.isArray(ids) ? ids : [];
+    const results = new Array(input.length);
+    const work = [];
+    for (let i = 0; i < input.length; i += 1) {
+      const id = typeof input[i] === 'string' ? input[i] : '';
+      if (!SAFE_ID.test(id)) {
+        results[i] = { id, ok: false, reason: 'invalid-session-id' };
+        continue;
+      }
+      if (pending.has(id) || knownDeletedFor(file).has(id)) {
+        results[i] = { id, ok: false, reason: 'session-deleted' };
+        continue;
+      }
+      work.push({ index: i, id });
+    }
+    let next = 0;
+    const workers = Array.from({ length: Math.min(6, work.length) }, async () => {
+      while (next < work.length) {
+        const { index, id } = work[next++];
+        try {
+          await ctx.workspaceRegistry.unarchiveSession(id);
+          results[index] = { id, ok: true };
+        } catch (error) {
+          results[index] = { id, ok: false, reason: error?.code ?? errorMessage(error) };
+        }
+      }
     });
+    await Promise.all(workers);
     return { ok: results.every((entry) => entry.ok), results };
   });
 }
